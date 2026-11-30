@@ -1171,7 +1171,7 @@ async function deleteMalattia(id){
   if(!r||String(r.personId)!==myPersonId())return alert('Puoi eliminare solo le tue malattie.');
   try{await sb('Malattie?id=eq.'+encodeURIComponent(id),{method:'DELETE',prefer:'return=minimal'});await loadMalattie();}catch(e){alert('Impossibile eliminare la malattia.\n\n'+(e.message||e));}
 }
-function render(){let t=S.tab;document.getElementById("main").innerHTML=t==="home"?home():t==="planning"?planning():t==="people"?people():t==="tasks"?tasks():t==="requests"?requests():kpi();nav();if(t==="kpi"){let[y,m]=(S.kpi.selected||currentReferencePeriod()).split("-");document.getElementById("kpiMonth").value=m;document.getElementById("kpiYear").value=y}}
+function render(){let t=S.tab;document.getElementById("main").innerHTML=t==="home"?home():t==="planning"?planning():t==="people"?people():t==="tasks"?tasks():t==="requests"?requests():t==="unleashed"?unleashed():kpi();nav();if(t==="kpi"){let[y,m]=(S.kpi.selected||currentReferencePeriod()).split("-");document.getElementById("kpiMonth").value=m;document.getElementById("kpiYear").value=y}}
 
 /* === ACCESSI E RUOLI v3 === */
 function isManager(){ return PROFILE?.ruolo === "manager"; }
@@ -1181,13 +1181,13 @@ function myPerson(){
 function myPersonId(){ return PROFILE?.dipendente_id == null ? null : String(PROFILE.dipendente_id); }
 function allowedTab(t){
   return isManager()
-    ? ["home","planning","people","tasks","requests","kpi","storeKpi","malattie","coach"].includes(t)
-    : ["home","planning","tasks","requests","kpi","malattie","coach"].includes(t);
+    ? ["home","planning","people","tasks","requests","kpi","storeKpi","malattie","coach","unleashed"].includes(t)
+    : ["home","planning","tasks","requests","kpi","malattie","coach","unleashed"].includes(t);
 }
 function nav(){
   const a=isManager()
-    ? [["home","⌂","Home"],["planning","📅","Planning"],["people","👥","Personale"],["tasks","✓","Attività"],["requests","✉","Richieste"],["kpi","📊","KPI"],["coach","✦","Coach"],["malattie","♥","Malattie"]]
-    : [["home","⌂","Home"],["planning","📅","I miei turni"],["tasks","✓","Le mie attività"],["requests","✉","Le mie richieste"],["kpi","📈","Il mio KPI"],["coach","✦","Replay Coach"],["malattie","♥","La mia malattia"]];
+    ? [["home","⌂","Home"],["planning","📅","Planning"],["people","👥","Personale"],["tasks","✓","Attività"],["requests","✉","Richieste"],["kpi","📊","KPI"],["coach","✦","Coach"],["unleashed","🏆","Unleashed"],["malattie","♥","Malattie"]]
+    : [["home","⌂","Home"],["planning","📅","I miei turni"],["tasks","✓","Le mie attività"],["requests","✉","Le mie richieste"],["kpi","📈","Il mio KPI"],["coach","✦","Replay Coach"],["unleashed","🏆","Unleashed"],["malattie","♥","La mia malattia"]];
   document.getElementById("nav").innerHTML=a.map(x=>`<button class="${S.tab==x[0]?"active":""}" onclick="navigate('${x[0]}')"><span class="ico">${x[1]}</span><span class="nav-label">${x[2]}</span></button>`).join("");
 }
 
@@ -1685,7 +1685,7 @@ function kpiEntry(pid,date){
 }
 
 /* ===== REPLAY COACH: interfaccia e collegamento sicuro al backend ===== */
-function navigate(tab){if(tab==="coach"){openCoach();return;}S.tab=tab;save();render();}
+function navigate(tab){if(tab==="coach"){openCoach();return;}S.tab=tab;save();render();if(tab==="unleashed")unleashedLoad();}
 function coachState(){
   S.coach=S.coach||{personId:"",entries:[],feedback:[],notes:[],documents:[],loading:false};
   if(!Array.isArray(S.coach.documents))S.coach.documents=[];
@@ -2132,6 +2132,85 @@ async function saveDailyKpi(){
 async function deleteDailyKpi(key){const r=S.kpi.daily?.[key];if(!r)return;const me=await resolveManagerPerson();if(!me||String(r.personId)!==String(me.id))return alert("Puoi eliminare solo i tuoi KPI.");if(!confirm(`Eliminare i KPI del ${r.date}?`))return;try{if(r.id&&String(r.id)!==key)await sb("KpiGiornalieri?id=eq."+encodeURIComponent(r.id),{method:"DELETE",prefer:"return=minimal"});await loadKpis()}catch(e){alert("Impossibile eliminare il KPI.\n\n"+(e.message||e))}}
 function editDailyKpi(pid,date){if(String(pid)!==String(myPersonId()))return alert("Puoi modificare solo i tuoi KPI.");kpiEntry(pid,date)}
 window.logout=logout;
+
+
+/* ================= REPLAY UNLEASHED ================= */
+function unleashedState(){
+  S.unleashed=S.unleashed||{date:dateLocal(),ingressi:[],interazioni:[],scores:[],board:[],target:null,activeSlots:{}};
+  S.unleashed.date=S.unleashed.date||dateLocal();
+  S.unleashed.activeSlots=S.unleashed.activeSlots||{};
+  return S.unleashed;
+}
+function unleashedWeekStart(d){return planningStartOfWeek(d||dateLocal());}
+function unleashedSlots(){return Array.from({length:15},(_,i)=>9+i);}
+function unleashedIsDefaultSlot(h){return h>=10&&h<20;}
+function unleashedActive(h){
+  const u=unleashedState(),k=u.date+'_'+h;
+  if(u.activeSlots[k]!==undefined)return !!u.activeSlots[k];
+  return unleashedIsDefaultSlot(h);
+}
+function unleashedSetActive(h,on){
+  if(!isManager())return;
+  const u=unleashedState();u.activeSlots[u.date+'_'+h]=!!on;save();render();
+}
+function unleashedEnd(h){return h===23?'00:00':String(h+1).padStart(2,'0')+':00';}
+function unleashedLoad(){
+  const u=unleashedState(),d=u.date,week=unleashedWeekStart(d),month=d.slice(0,7)+'-01';
+  const jobs=[
+    sb('replay_unleashed_interazioni?data=eq.'+encodeURIComponent(d)+'&select=*&order=ora_inizio.asc'),
+    sb('replay_unleashed_classifica_settimanale?settimana_inizio=eq.'+encodeURIComponent(week)+'&select=*&order=posizione.asc.nullslast,punti_totali.desc'),
+    sb('replay_unleashed_punteggi_giornalieri?data=eq.'+encodeURIComponent(d)+'&select=*'),
+    sb('replay_unleashed_target_mensile?mese=eq.'+encodeURIComponent(month)+'&select=*&limit=1')
+  ];
+  if(isManager())jobs.push(sb('replay_unleashed_ingressi?data=eq.'+encodeURIComponent(d)+'&select=*&order=ora_inizio.asc'));
+  Promise.all(jobs).then(r=>{
+    u.interazioni=r[0]||[];u.board=r[1]||[];u.scores=r[2]||[];u.target=(r[3]||[])[0]||null;
+    if(isManager())u.ingressi=r[4]||[];
+    render();
+  }).catch(e=>{console.warn('Replay Unleashed non caricato',e);alert('Non riesco a caricare Replay Unleashed. Verifica che la migrazione SQL sia stata eseguita correttamente.\n\n'+(e.message||e));});
+}
+function unleashedFmt(n,dec=0){return (Number(n)||0).toLocaleString('it-IT',{minimumFractionDigits:dec,maximumFractionDigits:dec});}
+function unleashedMyShiftSlots(){
+  const d=unleashedState().date,shift=(S.shifts||[]).find(x=>String(x.date)===d&&String(x.personId??x.dipendente_id)===myPersonId());
+  if(!shift)return [];
+  return unleashedSlots().filter(h=>shiftCoversHour(shift,h));
+}
+function unleashed(){
+  const u=unleashedState(),d=u.date,week=unleashedWeekStart(d),me=myPerson();
+  const dateControl=`<section class="card"><div class="row"><div><b>REPLAY UNLEASHED</b><div class="small">UNLEASH YOUR PERFORMANCE. OWN YOUR SUCCESS.</div></div><span class="pill">${isManager()?'Manager':'Team'}</span></div><label>Giornata</label><input class="input" type="date" value="${d}" onchange="unleashedChangeDate(this.value)"></section>`;
+  const board=`<section class="card"><div class="row"><b>🏆 Classifica settimanale</b><span class="small">${week.split('-').reverse().join('/')} · 7 giorni</span></div>${u.board.length?u.board.map((r,i)=>`<div class="row" style="padding:10px 0;border-bottom:1px solid #edf0f3"><div><b>${r.posizione||i+1}. ${esc(r.nome_snapshot||'Risorsa')}</b><div class="small">${Number(r.giorni_validi)||0} giornate valide</div></div><b>${unleashedFmt(r.punti_totali,2)} pt</b></div>`).join(''):`<div class="empty">La classifica comparirà quando saranno disponibili i primi punteggi settimanali.</div>`}</section>`;
+  if(isManager()){
+    const slots=unleashedSlots().map(h=>{const row=u.ingressi.find(x=>String(x.ora_inizio).slice(0,5)===String(h).padStart(2,'0')+':00');const active=unleashedActive(h);return `<div class="card" style="padding:12px;margin:8px 0"><div class="row"><label style="margin:0"><input type="checkbox" ${active?'checked':''} onchange="unleashedSetActive(${h},this.checked)"> ${String(h).padStart(2,'0')}:00–${unleashedEnd(h)}</label><span class="small">${unleashedIsDefaultSlot(h)?'Fascia standard':'Fascia extra'}</span></div>${active?`<div class="grid" style="margin-top:8px"><div><label>Ingressi</label><input class="input" id="u_in_${h}" type="number" min="0" value="${row?.ingressi??0}"></div><div><label>Scontrini negozio</label><input class="input" id="u_rc_${h}" type="number" min="0" value="${row?.scontrini_negozio??0}"></div></div><button class="btn" style="width:100%;margin-top:8px" onclick="unleashedSaveIngressi(${h})">Salva fascia</button>`:''}</div>`;}).join('');
+    const target=`<section class="card"><b>Obiettivi mensili</b><div class="grid"><div><label>Target UPT</label><input class="input" id="u_target_upt" type="number" min="0.1" step="0.01" value="${u.target?.target_upt??1.8}"></div><div><label>Target ATV (€)</label><input class="input" id="u_target_atv" type="number" min="1" step="1" value="${u.target?.target_atv??100}"></div></div><button class="btn" style="width:100%;margin-top:8px" onclick="unleashedSaveTarget()">Salva obiettivi del mese</button></section>`;
+    const details=`<section class="card"><b>Interazioni inserite dal team</b>${u.interazioni.length?u.interazioni.map(r=>{const p=S.people.find(x=>String(x.id)===String(r.dipendente_id));return `<div class="row" style="padding:9px 0;border-bottom:1px solid #edf0f3"><div><b>${esc(p?.name||'Risorsa')}</b><div class="small">${String(r.ora_inizio).slice(0,5)} · ${r.interazioni} interazioni · ${r.scontrini_attribuiti} scontrini</div></div><b>${fmt(Number(r.fatturato_attribuito)||0)}</b></div>`;}).join(''):`<div class="empty">Nessuna interazione inserita.</div>`}</section>`;
+    return dateControl+`<div class="section">Ingressi e fasce orarie</div><div class="small" style="margin:0 4px 10px">Attiva le fasce effettivamente aperte. Le fasce standard sono 10:00–20:00; quelle extra si attivano giorno per giorno.</div>${slots}${target}${details}${board}`;
+  }
+  const slots=unleashedMyShiftSlots();
+  const forms=slots.length?slots.map(h=>{const r=u.interazioni.find(x=>String(x.dipendente_id)===myPersonId()&&String(x.ora_inizio).slice(0,5)===String(h).padStart(2,'0')+':00');return `<section class="card"><b>${String(h).padStart(2,'0')}:00–${unleashedEnd(h)}</b><div class="grid" style="margin-top:8px"><div><label>Interazioni</label><input class="input" type="number" min="0" id="ui_${h}" value="${r?.interazioni??0}"></div><div><label>Scontrini attribuiti</label><input class="input" type="number" min="0" id="ur_${h}" value="${r?.scontrini_attribuiti??0}"></div><div><label>Fatturato attribuito (€)</label><input class="input" type="number" min="0" step="0.01" id="uf_${h}" value="${r?.fatturato_attribuito??0}"></div><div><label>Pezzi venduti</label><input class="input" type="number" min="0" id="up_${h}" value="${r?.pezzi_attribuiti??0}"></div></div><button class="btn" style="width:100%;margin-top:8px" onclick="unleashedSaveInteraction(${h})">Salva fascia</button></section>`;}).join(''):`<section class="card"><div class="empty">Non trovo un turno associato a questa giornata. Le fasce orarie saranno disponibili quando il planning sarà caricato.</div></section>`;
+  const own=u.interazioni.filter(r=>String(r.dipendente_id)===myPersonId());
+  const sum=own.reduce((a,r)=>({i:a.i+(Number(r.interazioni)||0),s:a.s+(Number(r.scontrini_attribuiti)||0),f:a.f+(Number(r.fatturato_attribuito)||0),p:a.p+(Number(r.pezzi_attribuiti)||0)}),{i:0,s:0,f:0,p:0});
+  return dateControl+`<section class="card"><b>${esc(me?.name||'La mia performance')}</b><div class="grid" style="margin-top:10px"><div class="metric"><span>Interazioni</span><b>${sum.i}</b></div><div class="metric"><span>Scontrini</span><b>${sum.s}</b></div><div class="metric"><span>Fatturato attribuito</span><b>${fmt(sum.f)}</b></div><div class="metric"><span>Pezzi</span><b>${sum.p}</b></div></div><p class="small">Ogni vendita va attribuita a una sola persona: niente doppie attribuzioni o divisioni dello stesso scontrino.</p></section><div class="section">Le mie interazioni per fascia</div>${forms}${board}`;
+}
+function unleashedChangeDate(d){if(!d)return;unleashedState().date=d;save();unleashedLoad();}
+async function unleashedSaveIngressi(h){
+  if(!isManager())return;
+  const u=unleashedState(),d=u.date,ingressi=Math.max(0,Number(document.getElementById('u_in_'+h)?.value)||0),receipts=Math.max(0,Number(document.getElementById('u_rc_'+h)?.value)||0);
+  const payload={data:d,ora_inizio:String(h).padStart(2,'0')+':00',ora_fine:unleashedEnd(h),ingressi,scontrini_negozio:receipts};
+  try{await sb('replay_unleashed_ingressi?on_conflict=data,ora_inizio',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body:JSON.stringify(payload)});await unleashedLoad();}catch(e){alert('Errore nel salvataggio degli ingressi.\n\n'+(e.message||e));}
+}
+async function unleashedSaveInteraction(h){
+  const pid=Number(myPersonId());if(!pid)return alert('Non trovo il tuo collegamento al personale.');
+  const u=unleashedState(),d=u.date;
+  const value=id=>Math.max(0,Number(document.getElementById(id)?.value)||0);
+  const payload={data:d,dipendente_id:pid,ora_inizio:String(h).padStart(2,'0')+':00',ora_fine:unleashedEnd(h),interazioni:value('ui_'+h),scontrini_attribuiti:value('ur_'+h),fatturato_attribuito:value('uf_'+h),pezzi_attribuiti:value('up_'+h),updated_by:AUTH?.user?.id||null,updated_at:new Date().toISOString()};
+  try{await sb('replay_unleashed_interazioni?on_conflict=data,dipendente_id,ora_inizio',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body:JSON.stringify(payload)});await unleashedLoad();}catch(e){alert('Errore nel salvataggio delle interazioni.\n\n'+(e.message||e));}
+}
+async function unleashedSaveTarget(){
+  if(!isManager())return;
+  const d=unleashedState().date,month=d.slice(0,7)+'-01',upt=Number(document.getElementById('u_target_upt')?.value),atv=Number(document.getElementById('u_target_atv')?.value);
+  if(!(upt>0)||!(atv>0))return alert('Inserisci obiettivi maggiori di zero.');
+  try{await sb('replay_unleashed_target_mensile?on_conflict=mese',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body:JSON.stringify({mese:month,target_upt:upt,target_atv:atv,updated_by:AUTH?.user?.id||null,updated_at:new Date().toISOString()})});await unleashedLoad();}catch(e){alert('Errore nel salvataggio degli obiettivi.\n\n'+(e.message||e));}
+}
 
 bootAuth();
 </script>
