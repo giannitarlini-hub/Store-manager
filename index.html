@@ -335,6 +335,16 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .unleashed-no-data{font-size:10px;color:#929aa5;padding:3px 0}
 @media(max-width:520px){.unleashed-resource-stats{grid-template-columns:repeat(3,minmax(0,1fr))}.unleashed-performance-total{grid-template-columns:repeat(3,minmax(0,1fr))}.unleashed-performance-total small{font-size:9px}.unleashed-performance-total b{font-size:14px!important}}
 
+.unleashed-legend{padding:12px 14px!important;margin-bottom:12px!important}
+.unleashed-legend>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;list-style:none;font-size:13px}
+.unleashed-legend>summary::-webkit-details-marker{display:none}
+.unleashed-legend>summary:after{content:'＋';color:#c81928;font-size:17px}
+.unleashed-legend[open]>summary:after{content:'−'}
+.unleashed-legend-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:11px}
+.unleashed-legend-grid>div{background:#f7f9fb;border-radius:10px;padding:9px;min-width:0}
+.unleashed-legend-grid b{display:block;font-size:11px;margin-bottom:4px}
+.unleashed-legend-grid span{display:block;color:#697586;font-size:10px;line-height:1.4}
+@media(max-width:520px){.unleashed-legend-grid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -2302,6 +2312,10 @@ function unleashedManagerPerformance(rows, ingressi){
   const totalI=rows.reduce((a,r)=>a+(Number(r.interazioni)||0),0),totalR=rows.reduce((a,r)=>a+(Number(r.scontrini_attribuiti)||0),0),totalCr=totalI?totalR/totalI*100:0;
   return `<section class="card unleashed-performance-card"><div class="row"><b>Performance di ogni risorsa</b><span class="small">${unleashedState().date.split('-').reverse().join('/')}</span></div><div class="unleashed-performance-total"><div><small>Interazioni team</small><b>${totalI}</b></div><div><small>Scontrini team</small><b>${totalR}</b></div><div><small>CR team</small><b>${unleashedFmt(totalCr,1)}%</b></div></div><div class="unleashed-table-hint">CR = scontrini ÷ interazioni. “Seguiti / quota” = interazioni ÷ ingressi teoricamente assegnati alla risorsa nelle ore di presenza (ingressi fascia ÷ risorse presenti).</div>${cards||'<div class="empty">Nessuna risorsa attiva.</div>'}</section>`;
 }
+function unleashedLegendMarkup(target){
+  const upt=Number(target?.target_upt||1.8),atv=Number(target?.target_atv||100);
+  return `<details class="card unleashed-legend"><summary><b>📘 Come si calcolano i 10 punti</b><span class="small">Apri la legenda</span></summary><div class="unleashed-legend-grid"><div><b>CR · 4 punti</b><span>Conversione = scontrini ÷ interazioni. Obiettivo 70%: fino a 4 punti. Se la copertura delle interazioni è sotto il 35% della quota assegnata, i punti CR sono zero.</span></div><div><b>Interazioni · 2 punti</b><span>Si confrontano le interazioni con il 70% della quota ingressi assegnata in parti uguali tra le risorse presenti in ogni fascia.</span></div><div><b>Produttività · 2 punti</b><span>Vanno alla risorsa con il fatturato orario più alto: fatturato ÷ ore nette lavorate. In caso di pari merito, i punti sono condivisi.</span></div><div><b>UPT · 1 punto</b><span>1 punto se raggiungi l'obiettivo mensile di ${unleashedFmt(upt,2)} pezzi per scontrino.</span></div><div><b>ATV · 1 punto</b><span>1 punto se raggiungi l'obiettivo mensile di ${fmt(atv)} di spesa media per scontrino.</span></div></div><p class="small" style="margin:9px 0 0">La classifica settimanale considera la media dei punteggi giornalieri e richiede almeno 3 giornate valide.</p></details>`;
+}
 function unleashedScoreMarkup(score){
   if(!score)return `<div class="notice small">Il punteggio giornaliero sarà disponibile dopo il ricalcolo del Manager.</div>`;
   const parts=[['CR',score.punti_cr],['Interazioni',score.punti_interazioni],['Produttività',score.punti_produttivita],['UPT',score.punti_upt],['ATV',score.punti_atv]];
@@ -2320,14 +2334,14 @@ function unleashed(){
     const rows=u.interazioni.slice().sort((a,b)=>unleashedRowHour(a)-unleashedRowHour(b));
     const details=unleashedManagerPerformance(rows,u.ingressi);
     const scoreRows=u.scores.map(r=>{const p=S.people.find(x=>String(x.id)===String(r.dipendente_id));return `<div class="unleashed-leader"><div class="unleashed-person"><b>${esc(p?.name||'Risorsa')}</b></div><b>${unleashedFmt(r.punti_totali,2)} / 10</b></div>`;}).join('');
-    return dateControl+`<div class="section">Ingressi e fasce orarie</div><p class="small">Per ogni fascia attiva il sistema divide gli ingressi in parti uguali tra le risorse presenti secondo il planning (al netto delle pause). Il 70% della quota è l'obiettivo interazioni.</p>${slots}${target}<section class="card"><div class="row"><b>Punteggi giornalieri</b><button class="btn" onclick="unleashedRecalculate()">Ricalcola</button></div>${scoreRows||'<div class="empty">Premi Ricalcola dopo aver verificato gli inserimenti.</div>'}</section>${details}${board}`;
+    return dateControl+unleashedLegendMarkup(u.target)+`<div class="section">Ingressi e fasce orarie</div><p class="small">Per ogni fascia attiva il sistema divide gli ingressi in parti uguali tra le risorse presenti secondo il planning (al netto delle pause). Il 70% della quota è l'obiettivo interazioni.</p>${slots}${target}<section class="card"><div class="row"><b>Punteggi giornalieri</b><button class="btn" onclick="unleashedRecalculate()">Ricalcola</button></div>${scoreRows||'<div class="empty">Premi Ricalcola dopo aver verificato gli inserimenti.</div>'}</section>${details}${board}`;
   }
   const own=u.interazioni.filter(r=>String(r.dipendente_id)===myPersonId());
   const sum=own.reduce((a,r)=>({i:a.i+(Number(r.interazioni)||0),s:a.s+(Number(r.scontrini_attribuiti)||0),f:a.f+(Number(r.fatturato_attribuito)||0),p:a.p+(Number(r.pezzi_attribuiti)||0)}),{i:0,s:0,f:0,p:0});
   const score=u.scores.find(r=>String(r.dipendente_id)===myPersonId());
   const slots=unleashedMyShiftSlots();
   const forms=slots.length?slots.map(h=>{const r=own.find(x=>String(x.ora_inizio).slice(0,5)===String(h).padStart(2,'0')+':00');return `<details class="unleashed-hour"><summary>${String(h).padStart(2,'0')}:00–${unleashedEnd(h)}<span class="small">Inserisci dati</span></summary><div class="unleashed-hour-grid"><div><label>Interazioni</label><input class="input" type="number" min="0" id="ui_${h}" value="${r?.interazioni??0}"></div><div><label>Scontrini attribuiti</label><input class="input" type="number" min="0" id="ur_${h}" value="${r?.scontrini_attribuiti??0}"></div><div><label>Fatturato attribuito (€)</label><input class="input" type="number" min="0" step="0.01" id="uf_${h}" value="${r?.fatturato_attribuito??0}"></div><div><label>Pezzi venduti</label><input class="input" type="number" min="0" id="up_${h}" value="${r?.pezzi_attribuiti??0}"></div></div><button class="btn" style="width:100%;margin-top:8px" onclick="unleashedSaveInteraction(${h})">Salva fascia</button></details>`;}).join(''):`<section class="card"><div class="empty">Non trovo un turno associato a questa giornata. Le fasce orarie saranno disponibili quando il planning sarà caricato.</div></section>`;
-  return dateControl+`<section class="card"><b>${esc(me?.name||'La mia performance')}</b><div class="unleashed-score"><div class="metric"><span>Interazioni</span><b>${sum.i}</b></div><div class="metric"><span>Scontrini</span><b>${sum.s}</b></div><div class="metric"><span>Conversione CR</span><b>${unleashedFmt(sum.i?sum.s/sum.i*100:0,1)}%</b></div><div class="metric"><span>Non convertiti</span><b>${Math.max(0,sum.i-sum.s)}</b></div><div class="metric"><span>Fatturato</span><b>${fmt(sum.f)}</b></div><div class="metric"><span>Pezzi</span><b>${sum.p}</b></div></div><div class="section" style="margin:15px 0 5px">Il mio punteggio</div>${unleashedScoreMarkup(score)}<p class="small">Ogni vendita va attribuita a una sola persona: niente doppie attribuzioni o divisioni dello stesso scontrino.</p></section><div class="section">Le mie interazioni per fascia</div>${forms}${board}`;
+  return dateControl+unleashedLegendMarkup(u.target)+`<section class="card"><b>${esc(me?.name||'La mia performance')}</b><div class="unleashed-score"><div class="metric"><span>Interazioni</span><b>${sum.i}</b></div><div class="metric"><span>Scontrini</span><b>${sum.s}</b></div><div class="metric"><span>Conversione CR</span><b>${unleashedFmt(sum.i?sum.s/sum.i*100:0,1)}%</b></div><div class="metric"><span>Non convertiti</span><b>${Math.max(0,sum.i-sum.s)}</b></div><div class="metric"><span>Fatturato</span><b>${fmt(sum.f)}</b></div><div class="metric"><span>Pezzi</span><b>${sum.p}</b></div></div><div class="section" style="margin:15px 0 5px">Il mio punteggio</div>${unleashedScoreMarkup(score)}<p class="small">Ogni vendita va attribuita a una sola persona: niente doppie attribuzioni o divisioni dello stesso scontrino.</p></section><div class="section">Le mie interazioni per fascia</div>${forms}${board}`;
 }
 
 async function unleashedRecalculate(){
