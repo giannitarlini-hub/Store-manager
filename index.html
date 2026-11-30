@@ -1987,7 +1987,7 @@ function render(){
   purgeInactivePeople();
   if(!allowedTab(S.tab))S.tab="home";
   let t=S.tab;
-  document.getElementById("main").innerHTML=t==="home"?home():t==="planning"?planning():t==="people"?people():t==="tasks"?tasks():t==="requests"?requests():t==="storeKpi"?storeKpi():t==="malattie"?malattie():t==="coach"?coachPage():kpi();
+  document.getElementById("main").innerHTML=t==="home"?home():t==="planning"?planning():t==="people"?people():t==="tasks"?tasks():t==="requests"?requests():t==="storeKpi"?storeKpi():t==="malattie"?malattie():t==="coach"?coachPage():t==="unleashed"?unleashed():kpi();
   nav();
 }
 
