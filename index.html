@@ -2246,12 +2246,17 @@ async function unleashedLoad(){
     sb('replay_unleashed_classifica_settimanale?settimana_inizio=eq.'+encodeURIComponent(week)+'&select=*&order=posizione.asc.nullslast,punti_totali.desc'),
     sb('replay_unleashed_punteggi_giornalieri?data=eq.'+encodeURIComponent(d)+'&select=*'),
     sb('replay_unleashed_target_mensile?mese=eq.'+encodeURIComponent(month)+'&select=*&limit=1'),
-    sb('KpiGiornalieri?data=eq.'+encodeURIComponent(d)+'&select=dipendente_id,data,fatturato,scontrini,pezzi_venduti')
+    sb('KpiGiornalieri?data=eq.'+encodeURIComponent(d)+'&select=dipendente_id,data,fatturato,scontrini,pezzi_venduti'),
+    sb('replay_unleashed_configurazione?id=eq.1&select=data_avvio&limit=1')
   ];
   if(isManager())jobs.push(sb('replay_unleashed_ingressi?data=eq.'+encodeURIComponent(d)+'&select=*&order=ora_inizio.asc'));
   Promise.all(jobs).then(r=>{
-    u.interazioni=r[0]||[];u.board=r[1]||[];u.scores=r[2]||[];u.target=(r[3]||[])[0]||null;u.kpis=r[4]||[];
-    if(isManager())u.ingressi=r[5]||[];
+    u.interazioni=r[0]||[];u.board=r[1]||[];u.scores=r[2]||[];u.target=(r[3]||[])[0]||null;
+    u.launchDate=(r[5]||[])[0]?.data_avvio||'';
+    // I KPI restano integralmente in KpiGiornalieri, ma Unleashed li considera
+    // soltanto dalla data di avvio ufficiale configurata dal Manager.
+    u.kpis=(r[4]||[]).filter(k=>!u.launchDate||String(k.data||'').slice(0,10)>=u.launchDate);
+    if(isManager())u.ingressi=r[6]||[];
     render();
   }).catch(e=>{console.warn('Replay Unleashed non caricato',e);alert('Non riesco a caricare Replay Unleashed. Verifica che la migrazione SQL sia stata eseguita correttamente.\n\n'+(e.message||e));});
 }
@@ -2287,7 +2292,7 @@ function unleashedManagerOwnPanel(){
 }
 function unleashedCleanupCard(){
   if(!isManager())return '';
-  return `<section class="card danger"><b>Avvio ufficiale · pulizia dati di prova</b><p class="small">Elimina esclusivamente i dati operativi Replay Unleashed precedenti alla data di avvio. KPI, Planning, Personale e target mensili resteranno intatti.</p><label>Primo giorno ufficiale di Replay Unleashed</label><input class="input" id="u_launch_date" type="date" value="${dateLocal()}"><button class="btn red" style="width:100%" onclick="unleashedCleanupPrelaunch()">Cancella i soli dati Unleashed precedenti</button></section>`;
+  return `<section class="card danger"><b>Avvio ufficiale · pulizia dati di prova</b><p class="small">Rimuove i dati operativi Unleashed precedenti alla data scelta e li esclude dai calcoli Unleashed. I KPI originali restano intatti nel gestionale.</p><label>Primo giorno ufficiale di Replay Unleashed</label><input class="input" id="u_launch_date" type="date" value="${dateLocal()}"><button class="btn red" style="width:100%" onclick="unleashedCleanupPrelaunch()">Pulisci Unleashed prima della data di avvio</button></section>`;
 }
 async function unleashedQuickAdd(delta=1){
   const h=unleashedQuickSlot();
@@ -2456,19 +2461,22 @@ Verranno cancellati:
 • Punteggi giornalieri con data precedente alla data scelta
 • Classifiche settimanali con settimana di inizio precedente al ${weekCutoff.split('-').reverse().join('/')}
 
-NON verranno modificati KPI, Planning, Personale o obiettivi mensili.
+I KPI (fatturato, scontrini, pezzi, UPT e ATV) NON verranno cancellati da KpiGiornalieri: saranno soltanto esclusi da Replay Unleashed per tutte le date precedenti alla data di avvio. Planning, Personale e obiettivi mensili resteranno invariati.
 
 L'operazione non è reversibile. Vuoi procedere?`;
   if(!confirm(message))return;
   try{
+    // Memorizza la data di avvio in una configurazione condivisa, così il filtro
+    // vale per Manager e staff su tutti i dispositivi senza toccare i KPI originali.
+    await sb('replay_unleashed_configurazione?on_conflict=id',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body:JSON.stringify({id:1,data_avvio:cutoff,updated_at:new Date().toISOString()})});
     await sb('replay_unleashed_classifica_settimanale?settimana_inizio=lt.'+encodeURIComponent(weekCutoff),{method:'DELETE',prefer:'return=minimal'});
     await sb('replay_unleashed_punteggi_giornalieri?data=lt.'+encodeURIComponent(cutoff),{method:'DELETE',prefer:'return=minimal'});
     await sb('replay_unleashed_ingressi?data=lt.'+encodeURIComponent(cutoff),{method:'DELETE',prefer:'return=minimal'});
     await sb('replay_unleashed_interazioni?data=lt.'+encodeURIComponent(cutoff),{method:'DELETE',prefer:'return=minimal'});
-    alert('Pulizia completata. Sono stati rimossi solo i dati operativi Unleashed precedenti alla data di avvio. KPI, Planning, Personale e target mensili sono rimasti invariati.');
+    alert('Pulizia completata. I dati operativi Unleashed precedenti sono stati rimossi. I KPI originali restano nel gestionale, ma non vengono più mostrati né conteggiati in Unleashed prima della data di avvio.');
     await unleashedLoad();
   }catch(e){
-    alert('La pulizia si è interrotta per un errore. Controlla le tabelle Unleashed: alcune cancellazioni potrebbero essere già state eseguite. Nessuna tabella KPI, Planning, Personale o target mensili è stata richiesta in cancellazione.\\n\\n'+(e.message||e));
+    alert('La pulizia si è interrotta per un errore. Controlla le tabelle Unleashed e la configurazione: alcune operazioni potrebbero essere già state eseguite. Nessuna tabella KPI, Planning, Personale o target mensili è stata richiesta in cancellazione.\\n\\n'+(e.message||e));
     await unleashedLoad();
   }
 }
