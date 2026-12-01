@@ -2265,7 +2265,17 @@ function unleashedSetActive(h,on){
 }
 function unleashedEnd(h){return h===23?'00:00':String(h+1).padStart(2,'0')+':00';}
 let UNLEASHED_REFRESH_TIMER=null;
+let UNLEASHED_PLANNING_REFRESH_TIMER=null;
 function unleashedLoad(){
+  // Aggiorna il Planning online su TUTTI i dispositivi mentre Unleashed è aperto.
+  // Così entrate, uscite e pause modificate dal Manager arrivano anche ai ragazzi.
+  if(!UNLEASHED_PLANNING_REFRESH_TIMER){
+    UNLEASHED_PLANNING_REFRESH_TIMER=setInterval(()=>{
+      if(S.tab==='unleashed'&&document.visibilityState!=='hidden'){
+        loadShifts().catch(e=>console.warn('Aggiornamento Planning Unleashed non riuscito',e));
+      }
+    },45000);
+  }
   if(isManager()&&!UNLEASHED_REFRESH_TIMER){UNLEASHED_REFRESH_TIMER=setInterval(()=>{if(S.tab==='unleashed'&&document.visibilityState!=='hidden')unleashedLoad();},45000);}
   const u=unleashedState(),d=u.date,week=unleashedWeekStart(d),month=d.slice(0,7)+'-01';
   const jobs=[
