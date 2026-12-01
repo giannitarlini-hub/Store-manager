@@ -293,6 +293,14 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .unleashed-score{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
 .unleashed-score .metric{padding:11px;min-height:0}.unleashed-score .metric b{font-size:21px}
 .unleashed-hour{border:1px solid #e8edf2;border-radius:14px;padding:12px;margin:8px 0;background:#fff}
+.unleashed-slots-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0 14px}
+.unleashed-slots-grid .unleashed-hour{margin:0;padding:9px 11px;min-width:0}
+.unleashed-slots-grid .unleashed-hour summary{font-size:12px;min-height:25px}
+.unleashed-slots-grid .unleashed-hour summary:after{font-size:15px}
+.unleashed-slots-grid .unleashed-hour label{font-size:11px}
+.unleashed-slots-grid .unleashed-hour .input{padding:8px 9px;margin:3px 0 6px;font-size:13px}
+.unleashed-slots-grid .unleashed-hour .btn{padding:8px 10px;font-size:11px}
+@media(max-width:520px){.unleashed-slots-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.unleashed-slots-grid .unleashed-hour{padding:8px}.unleashed-slots-grid .unleashed-hour summary{font-size:11px;gap:4px}.unleashed-slots-grid .unleashed-hour summary .pill{font-size:9px;padding:4px 6px}}
 .unleashed-hour summary{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:800;cursor:pointer;list-style:none}
 .unleashed-hour summary::-webkit-details-marker{display:none}.unleashed-hour summary:after{content:"＋";color:#e21b2d;font-size:18px}.unleashed-hour[open] summary:after{content:"−"}
 .unleashed-hour-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
@@ -338,6 +346,10 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .unleashed-quick-actions{display:grid;grid-template-columns:1fr 1.5fr;gap:8px;margin-top:12px}
 .unleashed-quick-actions .btn{min-height:48px;font-size:14px}
 .unleashed-quick-note{font-size:11px;color:#788292;text-align:center;line-height:1.4;margin-top:8px}
+.unleashed-own-slots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.unleashed-own-slots .unleashed-hour{margin:0;padding:9px}
+.unleashed-own-slots .unleashed-hour summary{font-size:11px}
+@media(max-width:520px){.unleashed-own-slots{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}}
 .unleashed-rate{font-size:10px;color:#1769e8;font-weight:850;background:#edf4ff;padding:4px 7px;border-radius:99px;white-space:nowrap}
 .unleashed-live-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#15924c;margin-right:5px}
 @media(max-width:520px){.unleashed-quick-card{padding:12px}.unleashed-quick-number{font-size:34px}}
@@ -2113,6 +2125,8 @@ async function resolveManagerPerson(){
   if(me) return me;
   const email=String(AUTH?.user?.email||"").trim().toLowerCase();
   if(email) me=S.people.find(p=>p.active && String(p.email||"").trim().toLowerCase()===email)||null;
+  // Riconosce la risorsa di Gianni anche se email e ruolo della scheda Personale differiscono.
+  if(!me) me=S.people.find(p=>p.active && String(p.name||"").trim().toLocaleLowerCase("it-IT")==="gianni tarlini")||null;
   if(!me) me=S.people.find(p=>p.active && /manager|store manager/i.test(String(p.role||"")))||null;
   if(me){
     PROFILE=PROFILE||{}; PROFILE.dipendente_id=me.id;
@@ -2222,7 +2236,9 @@ function unleashedSetActive(h,on){
 }
 function unleashedEnd(h){return h===23?'00:00':String(h+1).padStart(2,'0')+':00';}
 let UNLEASHED_REFRESH_TIMER=null;
-function unleashedLoad(){
+async function unleashedLoad(){
+  // Prima risolve l'account Manager sulla risorsa del Personale, poi carica le interazioni.
+  if(isManager()&&!myPersonId()) await resolveManagerPerson();
   if(isManager()&&!UNLEASHED_REFRESH_TIMER){UNLEASHED_REFRESH_TIMER=setInterval(()=>{if(S.tab==='unleashed'&&document.visibilityState!=='hidden')unleashedLoad();},45000);}
   const u=unleashedState(),d=u.date,week=unleashedWeekStart(d),month=d.slice(0,7)+'-01';
   const jobs=[
@@ -2267,7 +2283,7 @@ function unleashedManagerOwnPanel(){
     return `<details class="unleashed-hour"><summary>${String(h).padStart(2,'0')}:00–${unleashedEnd(h)}<span class="small">${Number(r?.interazioni)||0} interazioni · modifica</span></summary><div class="unleashed-hour-grid" style="grid-template-columns:minmax(0,1fr)"><div><label>Totale interazioni in questa fascia</label><input class="input" type="number" min="0" id="ui_${h}" value="${r?.interazioni??0}"></div></div><button class="btn" style="width:100%;margin-top:8px" onclick="unleashedSaveInteraction(${h})">Salva correzione fascia</button></details>`;
   }).join(''):`<div class="notice small">Non trovo un turno associato al tuo profilo per questa giornata. Puoi usare la correzione manuale solo dopo aver collegato il profilo e caricato il turno nel Planning.</div>`;
   const quick=quickHour!==null?`<section class="unleashed-quick-card"><div class="row"><b><span class="unleashed-live-dot"></span>Il mio contatore · ${String(quickHour).padStart(2,'0')}:00–${unleashedEnd(quickHour)}</b><span class="pill">In turno</span></div><div class="unleashed-quick-number">${quickCount}</div><div class="small" style="text-align:center">Le mie interazioni registrate in questa fascia</div><div class="unleashed-quick-actions"><button class="btn gray" onclick="unleashedQuickAdd(-1)">− 1</button><button class="btn" id="unleashedQuickAddBtn" onclick="unleashedQuickAdd(1)">+1 INTERAZIONE</button></div><div class="unleashed-quick-note">Usa +1 dopo un vero approccio commerciale e una conversazione con il cliente.</div></section>`:`<section class="unleashed-quick-card"><b>Il mio contatore</b><p class="small">Il contatore rapido è disponibile durante le ore del tuo turno di oggi. Per le altre fasce puoi correggere il totale manualmente qui sotto.</p></section>`;
-  return `<section class="card"><b>Le mie interazioni</b><p class="small">Le registrazioni sono associate al tuo profilo personale e alla fascia oraria del Planning.</p>${quick}<div class="section" style="margin:15px 0 8px">Correzione manuale per fascia</div>${forms}</section>`;
+  return `<section class="card"><b>Le mie interazioni · Gianni Tarlini</b><p class="small">Le registrazioni sono associate alla tua risorsa e alla fascia oraria del Planning.</p>${quick}<div class="section" style="margin:13px 0 8px">Correzione manuale per fascia</div><div class="unleashed-own-slots">${forms}</div></section>`;
 }
 function unleashedCleanupCard(){
   if(!isManager())return '';
@@ -2383,13 +2399,14 @@ function unleashed(){
   if(manager){
     const slots=unleashedSlots().map(h=>{
       const row=u.ingressi.find(x=>String(x.ora_inizio).slice(0,5)===String(h).padStart(2,'0')+':00'),active=unleashedActive(h);
-      return `<details class="unleashed-hour" ${active&&unleashedIsDefaultSlot(h)?'open':''}><summary><span>${String(h).padStart(2,'0')}:00–${unleashedEnd(h)}</span><span class="pill ${active?'':'gray'}">${active?'Attiva':'Chiusa'}</span></summary><label><input type="checkbox" ${active?'checked':''} onchange="unleashedSetActive(${h},this.checked)"> Fascia aperta</label>${active?`<div class="unleashed-hour-grid"><div><label>Ingressi negozio</label><input class="input" id="u_in_${h}" type="number" min="0" value="${row?.ingressi??0}"></div><div><label>Scontrini negozio</label><input class="input" id="u_rc_${h}" type="number" min="0" value="${row?.scontrini_negozio??0}"></div></div><button class="btn" style="width:100%;margin-top:6px" onclick="unleashedSaveIngressi(${h})">Salva fascia</button>`:''}</details>`;
+      return `<details class="unleashed-hour"><summary><span>${String(h).padStart(2,'0')}:00–${unleashedEnd(h)}</span><span class="pill ${active?'':'gray'}">${active?'Attiva':'Chiusa'}</span></summary><label><input type="checkbox" ${active?'checked':''} onchange="unleashedSetActive(${h},this.checked)"> Fascia aperta</label>${active?`<div class="unleashed-hour-grid"><div><label>Ingressi negozio</label><input class="input" id="u_in_${h}" type="number" min="0" value="${row?.ingressi??0}"></div><div><label>Scontrini negozio</label><input class="input" id="u_rc_${h}" type="number" min="0" value="${row?.scontrini_negozio??0}"></div></div><button class="btn" style="width:100%;margin-top:6px" onclick="unleashedSaveIngressi(${h})">Salva fascia</button>`:''}</details>`;
     }).join('');
+    const compactSlots=`<div class="unleashed-slots-grid">${slots}</div>`;
     const target=`<section class="card"><b>Obiettivi mensili</b><div class="grid" style="margin-top:8px"><div><label>Target UPT</label><input class="input" id="u_target_upt" type="number" min="0.1" step="0.01" value="${u.target?.target_upt??1.8}"></div><div><label>Target ATV (€)</label><input class="input" id="u_target_atv" type="number" min="1" step="1" value="${u.target?.target_atv??100}"></div></div><button class="btn" style="width:100%" onclick="unleashedSaveTarget()">Salva obiettivi del mese</button></section>`;
     const rows=u.interazioni.slice().sort((a,b)=>unleashedRowHour(a)-unleashedRowHour(b));
     const details=unleashedManagerPerformance(rows,u.ingressi,u.kpis);
     const scoreRows=u.scores.map(r=>{const p=S.people.find(x=>String(x.id)===String(r.dipendente_id));return `<div class="unleashed-leader"><div class="unleashed-person"><b>${esc(p?.name||'Risorsa')}</b></div><b>${unleashedFmt(r.punti_totali,2)} / 10</b></div>`;}).join('');
-    return dateControl+unleashedLegendMarkup(u.target)+unleashedManagerOwnPanel()+`<div class="section">Ingressi e fasce orarie</div><p class="small">Per ogni fascia attiva il sistema divide gli ingressi in parti uguali tra le risorse presenti secondo il planning (al netto delle pause). Il 70% della quota è l'obiettivo interazioni.</p>${slots}${target}<section class="card"><div class="row"><b>Punteggi giornalieri</b><button class="btn" onclick="unleashedRecalculate()">Ricalcola</button></div>${scoreRows||'<div class="empty">Premi Ricalcola dopo aver verificato gli inserimenti.</div>'}</section>${details}${board}${unleashedCleanupCard()}`;
+    return dateControl+unleashedLegendMarkup(u.target)+unleashedManagerOwnPanel()+`<div class="section">Ingressi e fasce orarie</div><p class="small">Apri solo la fascia che devi aggiornare. Le fasce sono raggruppate in una griglia compatta; gli ingressi vengono ripartiti tra le risorse presenti secondo il planning, al netto delle pause.</p>${compactSlots}${target}<section class="card"><div class="row"><b>Punteggi giornalieri</b><button class="btn" onclick="unleashedRecalculate()">Ricalcola</button></div>${scoreRows||'<div class="empty">Premi Ricalcola dopo aver verificato gli inserimenti.</div>'}</section>${details}${board}${unleashedCleanupCard()}`;
   }
   const own=u.interazioni.filter(r=>String(r.dipendente_id)===myPersonId());
   const dailyKpi=(u.kpis||[]).find(r=>String(r.dipendente_id)===myPersonId()&&String(r.data)===String(d))||{};
