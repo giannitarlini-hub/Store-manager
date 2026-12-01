@@ -2446,7 +2446,7 @@ async function unleashedRecalculate(){
 async function unleashedCleanupPrelaunch(){
   if(!isManager())return alert('Operazione riservata al Manager.');
   const cutoff=document.getElementById('u_launch_date')?.value;
-  if(!cutoff||!/^\\d{4}-\\d{2}-\\d{2}$/.test(cutoff))return alert('Seleziona una data di avvio valida.');
+  if(!cutoff||!/^\d{4}-\d{2}-\d{2}$/.test(cutoff))return alert('Seleziona una data di avvio valida.');
   const weekCutoff=unleashedWeekStart(cutoff);
   const message=`ATTENZIONE: stai per eliminare i dati OPERATIVI di Replay Unleashed precedenti al ${cutoff.split('-').reverse().join('/')}.
 
