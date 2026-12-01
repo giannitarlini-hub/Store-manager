@@ -2257,6 +2257,22 @@ function unleashedQuickSlot(){
 function unleashedQuickCount(h){
   return (unleashedState().interazioni||[]).filter(r=>String(r.dipendente_id)===String(myPersonId())&&unleashedRowHour(r)===Number(h)).reduce((a,r)=>a+(Number(r.interazioni)||0),0);
 }
+function unleashedManagerOwnPanel(){
+  const pid=myPersonId();
+  if(!pid)return `<section class="unleashed-quick-card"><b>Le mie interazioni</b><p class="small">Per usare il contatore personale, il profilo Manager deve essere collegato a una risorsa del Personale (campo dipendente_id). Puoi comunque gestire ingressi, fasce e obiettivi.</p></section>`;
+  const slots=unleashedMyShiftSlots(),quickHour=unleashedQuickSlot(),quickCount=quickHour===null?0:unleashedQuickCount(quickHour);
+  const own=(unleashedState().interazioni||[]).filter(r=>String(r.dipendente_id)===String(pid));
+  const forms=slots.length?slots.map(h=>{
+    const r=own.find(x=>unleashedRowHour(x)===h);
+    return `<details class="unleashed-hour"><summary>${String(h).padStart(2,'0')}:00–${unleashedEnd(h)}<span class="small">${Number(r?.interazioni)||0} interazioni · modifica</span></summary><div class="unleashed-hour-grid" style="grid-template-columns:minmax(0,1fr)"><div><label>Totale interazioni in questa fascia</label><input class="input" type="number" min="0" id="ui_${h}" value="${r?.interazioni??0}"></div></div><button class="btn" style="width:100%;margin-top:8px" onclick="unleashedSaveInteraction(${h})">Salva correzione fascia</button></details>`;
+  }).join(''):`<div class="notice small">Non trovo un turno associato al tuo profilo per questa giornata. Puoi usare la correzione manuale solo dopo aver collegato il profilo e caricato il turno nel Planning.</div>`;
+  const quick=quickHour!==null?`<section class="unleashed-quick-card"><div class="row"><b><span class="unleashed-live-dot"></span>Il mio contatore · ${String(quickHour).padStart(2,'0')}:00–${unleashedEnd(quickHour)}</b><span class="pill">In turno</span></div><div class="unleashed-quick-number">${quickCount}</div><div class="small" style="text-align:center">Le mie interazioni registrate in questa fascia</div><div class="unleashed-quick-actions"><button class="btn gray" onclick="unleashedQuickAdd(-1)">− 1</button><button class="btn" id="unleashedQuickAddBtn" onclick="unleashedQuickAdd(1)">+1 INTERAZIONE</button></div><div class="unleashed-quick-note">Usa +1 dopo un vero approccio commerciale e una conversazione con il cliente.</div></section>`:`<section class="unleashed-quick-card"><b>Il mio contatore</b><p class="small">Il contatore rapido è disponibile durante le ore del tuo turno di oggi. Per le altre fasce puoi correggere il totale manualmente qui sotto.</p></section>`;
+  return `<section class="card"><b>Le mie interazioni</b><p class="small">Le registrazioni sono associate al tuo profilo personale e alla fascia oraria del Planning.</p>${quick}<div class="section" style="margin:15px 0 8px">Correzione manuale per fascia</div>${forms}</section>`;
+}
+function unleashedCleanupCard(){
+  if(!isManager())return '';
+  return `<section class="card danger"><b>Avvio ufficiale · pulizia dati di prova</b><p class="small">Elimina esclusivamente i dati operativi Replay Unleashed precedenti alla data di avvio. KPI, Planning, Personale e target mensili resteranno intatti.</p><label>Primo giorno ufficiale di Replay Unleashed</label><input class="input" id="u_launch_date" type="date" value="${dateLocal()}"><button class="btn red" style="width:100%" onclick="unleashedCleanupPrelaunch()">Cancella i soli dati Unleashed precedenti</button></section>`;
+}
 async function unleashedQuickAdd(delta=1){
   const h=unleashedQuickSlot();
   if(h===null)return alert('Il contatore rapido è disponibile durante il tuo turno. Puoi comunque correggere le fasce del planning qui sotto.');
@@ -2373,7 +2389,7 @@ function unleashed(){
     const rows=u.interazioni.slice().sort((a,b)=>unleashedRowHour(a)-unleashedRowHour(b));
     const details=unleashedManagerPerformance(rows,u.ingressi,u.kpis);
     const scoreRows=u.scores.map(r=>{const p=S.people.find(x=>String(x.id)===String(r.dipendente_id));return `<div class="unleashed-leader"><div class="unleashed-person"><b>${esc(p?.name||'Risorsa')}</b></div><b>${unleashedFmt(r.punti_totali,2)} / 10</b></div>`;}).join('');
-    return dateControl+unleashedLegendMarkup(u.target)+`<div class="section">Ingressi e fasce orarie</div><p class="small">Per ogni fascia attiva il sistema divide gli ingressi in parti uguali tra le risorse presenti secondo il planning (al netto delle pause). Il 70% della quota è l'obiettivo interazioni.</p>${slots}${target}<section class="card"><div class="row"><b>Punteggi giornalieri</b><button class="btn" onclick="unleashedRecalculate()">Ricalcola</button></div>${scoreRows||'<div class="empty">Premi Ricalcola dopo aver verificato gli inserimenti.</div>'}</section>${details}${board}`;
+    return dateControl+unleashedLegendMarkup(u.target)+unleashedManagerOwnPanel()+`<div class="section">Ingressi e fasce orarie</div><p class="small">Per ogni fascia attiva il sistema divide gli ingressi in parti uguali tra le risorse presenti secondo il planning (al netto delle pause). Il 70% della quota è l'obiettivo interazioni.</p>${slots}${target}<section class="card"><div class="row"><b>Punteggi giornalieri</b><button class="btn" onclick="unleashedRecalculate()">Ricalcola</button></div>${scoreRows||'<div class="empty">Premi Ricalcola dopo aver verificato gli inserimenti.</div>'}</section>${details}${board}${unleashedCleanupCard()}`;
   }
   const own=u.interazioni.filter(r=>String(r.dipendente_id)===myPersonId());
   const dailyKpi=(u.kpis||[]).find(r=>String(r.dipendente_id)===myPersonId()&&String(r.data)===String(d))||{};
@@ -2409,6 +2425,35 @@ async function unleashedRecalculate(){
     await unleashedLoad();
     alert('Punteggi aggiornati. La classifica include le risorse con almeno 3 giornate valide.');
   }catch(e){alert('Errore durante il ricalcolo dei punteggi. Verifica le autorizzazioni e i vincoli delle tabelle Unleashed.\n\n'+(e.message||e));}
+}
+async function unleashedCleanupPrelaunch(){
+  if(!isManager())return alert('Operazione riservata al Manager.');
+  const cutoff=document.getElementById('u_launch_date')?.value;
+  if(!cutoff||!/^\\d{4}-\\d{2}-\\d{2}$/.test(cutoff))return alert('Seleziona una data di avvio valida.');
+  const weekCutoff=unleashedWeekStart(cutoff);
+  const message=`ATTENZIONE: stai per eliminare i dati OPERATIVI di Replay Unleashed precedenti al ${cutoff.split('-').reverse().join('/')}.
+
+Verranno cancellati:
+• Interazioni con data precedente alla data scelta
+• Ingressi con data precedente alla data scelta
+• Punteggi giornalieri con data precedente alla data scelta
+• Classifiche settimanali con settimana di inizio precedente al ${weekCutoff.split('-').reverse().join('/')}
+
+NON verranno modificati KPI, Planning, Personale o obiettivi mensili.
+
+L'operazione non è reversibile. Vuoi procedere?`;
+  if(!confirm(message))return;
+  try{
+    await sb('replay_unleashed_classifica_settimanale?settimana_inizio=lt.'+encodeURIComponent(weekCutoff),{method:'DELETE',prefer:'return=minimal'});
+    await sb('replay_unleashed_punteggi_giornalieri?data=lt.'+encodeURIComponent(cutoff),{method:'DELETE',prefer:'return=minimal'});
+    await sb('replay_unleashed_ingressi?data=lt.'+encodeURIComponent(cutoff),{method:'DELETE',prefer:'return=minimal'});
+    await sb('replay_unleashed_interazioni?data=lt.'+encodeURIComponent(cutoff),{method:'DELETE',prefer:'return=minimal'});
+    alert('Pulizia completata. Sono stati rimossi solo i dati operativi Unleashed precedenti alla data di avvio. KPI, Planning, Personale e target mensili sono rimasti invariati.');
+    await unleashedLoad();
+  }catch(e){
+    alert('La pulizia si è interrotta per un errore. Controlla le tabelle Unleashed: alcune cancellazioni potrebbero essere già state eseguite. Nessuna tabella KPI, Planning, Personale o target mensili è stata richiesta in cancellazione.\\n\\n'+(e.message||e));
+    await unleashedLoad();
+  }
 }
 function unleashedChangeDate(d){if(!d)return;unleashedState().date=d;save();unleashedLoad();}
 async function unleashedSaveIngressi(h){
