@@ -353,6 +353,49 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .unleashed-legend-grid b{display:block;font-size:11px;margin-bottom:4px}
 .unleashed-legend-grid span{display:block;color:#697586;font-size:10px;line-height:1.4}
 @media(max-width:520px){.unleashed-legend-grid{grid-template-columns:1fr}}
+
+/* UNLEASHED: layout compatto per smartphone */
+.unleashed-hero-compact{padding:12px 14px!important;margin-bottom:8px!important;border-radius:15px!important}
+.unleashed-hero-compact b{font-size:17px!important}
+.unleashed-kicker{font-size:9px;letter-spacing:.12em;color:#ff5961;font-weight:900;margin-bottom:3px}
+.unleashed-date-label{font-size:10px!important;color:#d4dce4!important;margin:0!important;min-width:118px}
+.unleashed-date-label input{display:block;width:132px!important;padding:7px 8px!important;margin:3px 0 0!important;font-size:12px!important}
+.unleashed-start{font-size:10px;color:#d4dce4;margin-top:5px}
+.unleashed-own-card,.unleashed-admin-card,.unleashed-performance-card{padding:11px!important;margin-bottom:8px!important;border-radius:15px!important}
+.unleashed-own-total{font-size:12px;color:#1769e8}
+.unleashed-quick-compact{padding:9px 10px!important;margin:8px 0!important}
+.unleashed-quick-compact .unleashed-quick-number{font-size:27px!important;margin:2px 0!important}
+.unleashed-quick-compact .unleashed-quick-actions{margin-top:5px!important}
+.unleashed-quick-compact .btn{padding:8px 10px!important;font-size:11px!important}
+.unleashed-fold{margin:7px 0!important}
+.unleashed-fold>summary{display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer;font-size:12px;font-weight:800;list-style:none}
+.unleashed-fold>summary::-webkit-details-marker{display:none}
+.unleashed-fold>summary:after{content:"＋";color:#e21b2d;font-size:16px}
+.unleashed-fold[open]>summary:after{content:"−"}
+.unleashed-admin-card>.small{font-size:10px;line-height:1.35;margin-top:5px}
+.unleashed-admin-card .btn{padding:8px 11px;font-size:11px}
+.unleashed-performance-compact{padding:7px 0!important}
+.unleashed-performance-compact>summary{list-style:none;cursor:pointer}
+.unleashed-performance-compact>summary::-webkit-details-marker{display:none}
+.unleashed-performance-compact>summary:after{content:"＋";color:#e21b2d}
+.unleashed-performance-compact[open]>summary:after{content:"−"}
+.unleashed-performance-compact .unleashed-resource-stats{margin-top:7px}
+.unleashed-performance-total{margin:7px 0!important}
+.unleashed-hour{padding:8px!important;margin:5px 0!important;border-radius:11px!important}
+.unleashed-hour .input{padding:8px!important;margin:3px 0 6px!important}
+.unleashed-leader{padding:7px 0!important}
+.unleashed-leader small{display:block;font-size:9px;color:#788292}
+@media(max-width:600px){
+  .unleashed-hero-compact .row{align-items:center}
+  .unleashed-score{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .unleashed-resource-stats{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .unleashed-performance-total{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:5px!important}
+  .unleashed-performance-total>div{padding:7px!important}
+  .unleashed-performance-total b{font-size:16px!important}
+  .unleashed-performance-total small{font-size:9px!important}
+  .unleashed-hero-compact .input{max-width:132px!important}
+}
+
 </style>
 </head>
 <body>
@@ -2229,19 +2272,24 @@ function unleashedLoad(){
     sb('replay_unleashed_interazioni?data=eq.'+encodeURIComponent(d)+'&select=*&order=ora_inizio.asc'),
     sb('replay_unleashed_classifica_settimanale?settimana_inizio=eq.'+encodeURIComponent(week)+'&select=*&order=posizione.asc.nullslast,punti_totali.desc'),
     sb('replay_unleashed_punteggi_giornalieri?data=eq.'+encodeURIComponent(d)+'&select=*'),
-    sb('replay_unleashed_target_mensile?mese=eq.'+encodeURIComponent(month)+'&select=*&limit=1'),
-    sb('KpiGiornalieri?data=eq.'+encodeURIComponent(d)+'&select=dipendente_id,data,fatturato,scontrini,pezzi_venduti')
+    sb('replay_unleashed_target_mensile?mese=eq.'+encodeURIComponent(month)+'&select=*&limit=1')
   ];
   if(isManager())jobs.push(sb('replay_unleashed_ingressi?data=eq.'+encodeURIComponent(d)+'&select=*&order=ora_inizio.asc'));
   jobs.push(sb('replay_unleashed_configurazione?id=eq.1&select=data_avvio&limit=1'));
   Promise.all(jobs).then(r=>{
-    u.interazioni=r[0]||[];u.board=r[1]||[];u.scores=r[2]||[];u.target=(r[3]||[])[0]||null;u.kpis=r[4]||[];
-    if(isManager())u.ingressi=r[5]||[];
-    u.startDate=(r[isManager()?6:5]||[])[0]?.data_avvio||null;
-    if(u.startDate && d<u.startDate){u.interazioni=[];u.board=[];u.scores=[];u.kpis=[];u.ingressi=[];}
+    u.startDate=(r[isManager()?5:4]||[])[0]?.data_avvio||u.startDate||null;
+    const beforeStart=!!(u.startDate&&d<u.startDate);
+    u.interazioni=beforeStart?[]:(r[0]||[]);
+    u.board=beforeStart?[]:(r[1]||[]);
+    u.scores=beforeStart?[]:(r[2]||[]);
+    u.target=beforeStart?null:(r[3]||[])[0]||null;
+    u.ingressi=beforeStart||!isManager()?[]:(r[4]||[]);
+    // Unleashed non legge e non visualizza i KPI del Gestionale.
+    u.kpis=[];
     render();
-  }).catch(e=>{console.warn('Replay Unleashed non caricato',e);alert('Non riesco a caricare Replay Unleashed. Verifica che la migrazione SQL sia stata eseguita correttamente.\n\n'+(e.message||e));});
+  }).catch(e=>{console.warn('Replay Unleashed non caricato',e);alert('Non riesco a caricare Replay Unleashed. Verifica la configurazione SQL.\n\n'+(e.message||e));});
 }
+
 function unleashedFmt(n,dec=0){return (Number(n)||0).toLocaleString('it-IT',{minimumFractionDigits:dec,maximumFractionDigits:dec});}
 function unleashedMyShiftSlots(){
   const d=unleashedState().date,start=unleashedState().startDate;
@@ -2273,7 +2321,7 @@ async function unleashedQuickAdd(delta=1){
   if(button?.disabled)return;
   if(button){button.disabled=true;button.textContent='Salvataggio…';}
   const pid=Number(myPersonId());if(!pid){if(button){button.disabled=false;button.textContent='+1 INTERAZIONE';}return alert('Non trovo il tuo collegamento al personale.');}
-  const u=unleashedState(),d=u.date,existing=(u.interazioni||[]).find(r=>String(r.dipendente_id)===String(pid)&&unleashedRowHour(r)===h);
+  const u=unleashedState(),d=u.date;if(u.startDate&&d<u.startDate)return alert('Giornata precedente alla ripartenza di Unleashed.');const existing=(u.interazioni||[]).find(r=>String(r.dipendente_id)===String(pid)&&unleashedRowHour(r)===h);
   const current=Math.max(0,Number(existing?.interazioni)||0),next=Math.max(0,current+delta);
   const payload={data:d,dipendente_id:pid,ora_inizio:String(h).padStart(2,'0')+':00',ora_fine:unleashedEnd(h),interazioni:next,scontrini_attribuiti:0,fatturato_attribuito:0,pezzi_attribuiti:0,updated_by:AUTH?.user?.id||null,updated_at:new Date().toISOString()};
   try{
@@ -2282,84 +2330,58 @@ async function unleashedQuickAdd(delta=1){
   }catch(e){alert('Non riesco ad aggiornare le interazioni. Riprova.\n\n'+(e.message||e));}
   finally{const b=document.getElementById('unleashedQuickAddBtn');if(b){b.disabled=false;b.textContent='+1 INTERAZIONE';}}
 }
-function unleashedDailyCalculations(date, rows, ingressi, target, kpis=[]){
-  const people=(S.people||[]).filter(p=>p.active!==false);
-  const shifts=unleashedTeamShifts(date);
-  const activeSlots=unleashedSlots().filter(h=>unleashedActiveForDate(h,date));
-  const quotaByPerson={},potentialByPerson={};
+function unleashedDailyCalculations(date, rows, ingressi, target){
+  const people=(S.people||[]).filter(p=>p.active!==false),shifts=unleashedTeamShifts(date);
+  const activeSlots=unleashedSlots().filter(h=>unleashedActiveForDate(h,date)),quotaByPerson={},potentialByPerson={};
   people.forEach(p=>{quotaByPerson[String(p.id)]=0;potentialByPerson[String(p.id)]=0;});
   activeSlots.forEach(h=>{
-    const present=shifts.filter(sh=>String(sh.personId??sh.dipendente_id) && shiftCoversHour(sh,h));
-    const store=ingressi.find(x=>String(x.ora_inizio).slice(0,5)===String(h).padStart(2,'0')+':00');
+    const present=shifts.filter(sh=>shiftCoversHour(sh,h));
+    const store=(ingressi||[]).find(x=>String(x.ora_inizio).slice(0,5)===String(h).padStart(2,'0')+':00');
     const entries=Number(store?.ingressi)||0;
     if(present.length)present.forEach(sh=>{const id=String(sh.personId??sh.dipendente_id),share=entries/present.length;potentialByPerson[id]=(potentialByPerson[id]||0)+share;quotaByPerson[id]=(quotaByPerson[id]||0)+share*.70;});
   });
   const result=people.map(p=>{
-    const id=String(p.id), own=rows.filter(r=>String(r.dipendente_id)===id);
-    const interactions=own.reduce((a,r)=>a+(Number(r.interazioni)||0),0);
-    const kpi=(kpis||[]).find(r=>String(r.dipendente_id)===id&&String(r.data)===String(date));
-    const receipts=Number(kpi?.scontrini)||0;
-    const revenue=Number(kpi?.fatturato)||0;
-    const pieces=Number(kpi?.pezzi_venduti)||0;
+    const id=String(p.id),own=rows.filter(r=>String(r.dipendente_id)===id),interactions=own.reduce((a,r)=>a+(Number(r.interazioni)||0),0);
     const hours=shifts.filter(sh=>String(sh.personId??sh.dipendente_id)===id).reduce((a,sh)=>a+netShiftHours(sh),0);
-    const quota=quotaByPerson[id]||0,potential=potentialByPerson[id]||0, cr=interactions?receipts/interactions*100:0;
-    const coverage=potential?interactions/potential*100:0,quotaProgress=quota?interactions/quota*100:0,upt=receipts?pieces/receipts:0,atv=receipts?revenue/receipts:0;
-    const valid=hours>0 && !!kpi;
-    return {id,name:p.name,interactions,receipts,revenue,pieces,hours,quota,potential,cr,coverage,quotaProgress,upt,atv,valid,points:{cr:0,interactions:0,productivity:0,upt:0,atv:0}};
+    const quota=quotaByPerson[id]||0,potential=potentialByPerson[id]||0,coverage=potential?interactions/potential*100:0,quotaProgress=quota?interactions/quota*100:0;
+    return {id,name:p.name,interactions,hours,quota,potential,coverage,quotaProgress,valid:hours>0,points:{cr:0,interactions:0,productivity:0,upt:0,atv:0}};
   });
   const valid=result.filter(x=>x.valid);
-  valid.forEach(x=>{
-    x.points.cr=x.quotaProgress<35?0:Math.min(4,4*x.cr/70);
-    x.points.interactions=x.quota>0?Math.min(2,2*x.interactions/x.quota):0;
-    x.points.upt=x.receipts>0&&x.upt>=Number(target?.target_upt||1.8)?1:0;
-    x.points.atv=x.receipts>0&&x.atv>=Number(target?.target_atv||100)?1:0;
-  });
-  const productivity=valid.filter(x=>x.hours>0);
-  if(productivity.length){
-    const best=Math.max(...productivity.map(x=>x.revenue/x.hours));
-    productivity.forEach(x=>{if(Math.abs((x.revenue/x.hours)-best)<0.000001&&best>0)x.points.productivity=2;});
-  }
+  valid.forEach(x=>{x.points.interactions=x.quota>0?Math.min(8,8*x.interactions/x.quota):(x.interactions>0?8:0);});
+  const productive=valid.filter(x=>x.hours>0);
+  if(productive.length){const best=Math.max(...productive.map(x=>x.interactions/x.hours));productive.forEach(x=>{if(best>0&&Math.abs(x.interactions/x.hours-best)<0.000001)x.points.productivity=2;});}
   valid.forEach(x=>x.total=Object.values(x.points).reduce((a,b)=>a+b,0));
   return result;
 }
+
 function unleashedActiveForDate(h,date){
   const u=unleashedState(),k=date+'_'+h;
   return u.activeSlots[k]!==undefined?!!u.activeSlots[k]:unleashedIsDefaultSlot(h);
 }
-function unleashedManagerPerformance(rows, ingressi, kpis=[]){
-  const people=(S.people||[]).filter(p=>p.active!==false);
-  const date=unleashedState().date, shifts=unleashedTeamShifts(date);
-  const activeSlots=unleashedSlots().filter(h=>unleashedActiveForDate(h,date));
-  const potentialByPerson={}; people.forEach(p=>potentialByPerson[String(p.id)]=0);
+function unleashedManagerPerformance(rows, ingressi){
+  const people=(S.people||[]).filter(p=>p.active!==false),date=unleashedState().date,shifts=unleashedTeamShifts(date);
+  const activeSlots=unleashedSlots().filter(h=>unleashedActiveForDate(h,date)),potentialByPerson={};
+  people.forEach(p=>potentialByPerson[String(p.id)]=0);
   activeSlots.forEach(h=>{
-    const present=shifts.filter(sh=>String(sh.personId??sh.dipendente_id) && shiftCoversHour(sh,h));
+    const present=shifts.filter(sh=>shiftCoversHour(sh,h));
     const store=(ingressi||[]).find(x=>String(x.ora_inizio).slice(0,5)===String(h).padStart(2,'0')+':00');
     const entries=Number(store?.ingressi)||0;
-    if(present.length) present.forEach(sh=>{const id=String(sh.personId??sh.dipendente_id);potentialByPerson[id]=(potentialByPerson[id]||0)+entries/present.length;});
+    if(present.length)present.forEach(sh=>{const id=String(sh.personId??sh.dipendente_id);potentialByPerson[id]=(potentialByPerson[id]||0)+entries/present.length;});
   });
   const cards=people.map(p=>{
     const own=rows.filter(r=>String(r.dipendente_id)===String(p.id));
     const interactions=own.reduce((a,r)=>a+(Number(r.interazioni)||0),0);
-    const kpi=(kpis||[]).find(r=>String(r.dipendente_id)===String(p.id)&&String(r.data)===String(date));
-    const receipts=Number(kpi?.scontrini)||0;
-    const revenue=Number(kpi?.fatturato)||0;
-    const pieces=Number(kpi?.pezzi_venduti)||0;
-    const cr=interactions?receipts/interactions*100:0;
-    const notConverted=Math.max(0,interactions-receipts);
-    const potential=potentialByPerson[String(p.id)]||0, reach=potential?interactions/potential*100:0;
-    const upt=receipts?pieces/receipts:0,atv=receipts?revenue/receipts:0;
-    const resourceShifts=shifts.filter(sh=>String(sh.personId??sh.dipendente_id)===String(p.id));
-    const netHours=resourceShifts.reduce((a,sh)=>a+netShiftHours(sh),0),interactionsPerHour=netHours?interactions/netHours:0;
+    const potential=potentialByPerson[String(p.id)]||0,coverage=potential?interactions/potential*100:0;
+    const hours=shifts.filter(sh=>String(sh.personId??sh.dipendente_id)===String(p.id)).reduce((a,sh)=>a+netShiftHours(sh),0);
+    const rate=hours?interactions/hours:0;
     const hourly=own.slice().sort((a,b)=>unleashedRowHour(a)-unleashedRowHour(b));
-    const hourRows=hourly.map(r=>{
-      const i=Number(r.interazioni)||0;
-      return `<div class="unleashed-hourline" style="grid-template-columns:.7fr 1fr"><b>${String(r.ora_inizio).slice(0,5)}</b><span>${i} interazioni</span></div>`;
-    }).join('');
-    return `<article class="unleashed-performance-compact"><div class="unleashed-resource-head"><b>${esc(p.name)}</b><span class="unleashed-cr ${interactions&&cr>=70?'good':''}">${unleashedFmt(cr,1)}% CR</span></div><div class="unleashed-resource-stats"><div><small>Interazioni</small><b>${interactions}</b></div><div><small>Scontrini</small><b>${receipts}</b></div><div><small>CR su interazioni</small><b>${unleashedFmt(cr,1)}%</b></div><div><small>Ingressi quota</small><b>${unleashedFmt(potential,0)}</b></div><div><small>Seguiti / quota</small><b>${potential?unleashedFmt(reach,1)+'%':'—'}</b></div><div><small>Non convertiti</small><b>${notConverted}</b></div><div><small>Fatturato</small><b>${fmt(revenue)}</b></div><div><small>UPT</small><b>${unleashedFmt(upt,2)}</b></div><div><small>ATV</small><b>${fmt(atv)}</b></div><div><small>Interazioni / ora netta</small><b>${unleashedFmt(interactionsPerHour,1)}</b></div><div><small>Ore nette</small><b>${unleashedFmt(netHours,1)} h</b></div></div><div class="unleashed-bar"><i style="width:${Math.min(100,cr)}%"></i></div>${hourly.length?`<details class="unleashed-breakdown"><summary>Dettaglio orario (${hourly.length} fasce)</summary><div class="unleashed-hourline" style="grid-template-columns:.7fr 1fr;font-weight:800"><b>Ora</b><span>Interazioni</span></div>${hourRows}</details>`:`<div class="unleashed-no-data">Nessun dato inserito</div>`}</article>`;
+    const breakdown=hourly.map(r=>`<div class="unleashed-hourline" style="grid-template-columns:.7fr 1fr"><b>${String(r.ora_inizio).slice(0,5)}</b><span>${Number(r.interazioni)||0} interazioni</span></div>`).join('');
+    return `<details class="unleashed-performance-compact"><summary class="unleashed-resource-head"><b>${esc(p.name)}</b><span class="unleashed-cr">${interactions} interazioni</span></summary><div class="unleashed-resource-stats"><div><small>Ingressi quota</small><b>${unleashedFmt(potential,0)}</b></div><div><small>Copertura</small><b>${unleashedFmt(coverage,1)}%</b></div><div><small>Interazioni/ora</small><b>${unleashedFmt(rate,1)}</b></div><div><small>Ore nette</small><b>${unleashedFmt(hours,1)} h</b></div></div>${breakdown?`<div class="unleashed-breakdown">${breakdown}</div>`:'<div class="unleashed-no-data">Nessuna interazione inserita</div>'}</details>`;
   }).join('');
-  const totalI=rows.reduce((a,r)=>a+(Number(r.interazioni)||0),0),totalR=(kpis||[]).reduce((a,r)=>a+(Number(r.scontrini)||0),0),totalCr=totalI?totalR/totalI*100:0;
-  return `<section class="card unleashed-performance-card"><div class="row"><b>Performance di ogni risorsa</b><button class="btn gray" style="padding:7px 10px;font-size:11px" onclick="unleashedLoad()">Aggiorna</button></div><div class="small" style="margin-top:3px">${unleashedState().date.split('-').reverse().join('/')} · aggiornamento automatico ogni 45 secondi</div><div class="unleashed-performance-total"><div><small>Interazioni team</small><b>${totalI}</b></div><div><small>Scontrini team</small><b>${totalR}</b></div><div><small>CR team</small><b>${unleashedFmt(totalCr,1)}%</b></div></div><div class="unleashed-table-hint">CR = scontrini ÷ interazioni. “Seguiti / quota” = interazioni ÷ ingressi teoricamente assegnati alla risorsa nelle ore di presenza (ingressi fascia ÷ risorse presenti).</div>${cards||'<div class="empty">Nessuna risorsa attiva.</div>'}</section>`;
+  const totalI=rows.reduce((a,r)=>a+(Number(r.interazioni)||0),0);
+  return `<section class="card unleashed-performance-card"><div class="row"><b>Performance team</b><button class="btn gray" style="padding:6px 9px;font-size:11px" onclick="unleashedLoad()">Aggiorna</button></div><div class="small">${date.split('-').reverse().join('/')} · refresh automatico 45 sec</div><div class="unleashed-performance-total"><div><small>Interazioni team</small><b>${totalI}</b></div><div><small>Risorse in turno</small><b>${shifts.length}</b></div><div><small>Ingressi negozio</small><b>${(ingressi||[]).reduce((a,r)=>a+(Number(r.ingressi)||0),0)}</b></div></div>${cards||'<div class="empty">Nessuna risorsa attiva.</div>'}</section>`;
 }
+
 function unleashedLegendMarkup(target){
   const upt=Number(target?.target_upt||1.8),atv=Number(target?.target_atv||100);
   return `<details class="card unleashed-legend"><summary><b>📘 Come si calcolano i 10 punti</b><span class="small">Apri la legenda</span></summary><div class="unleashed-legend-grid"><div><b>CR · 4 punti</b><span>Conversione = scontrini ÷ interazioni. Obiettivo 70%: fino a 4 punti. Se la copertura delle interazioni è sotto il 35% della quota assegnata, i punti CR sono zero.</span></div><div><b>Interazioni · 2 punti</b><span>Si confrontano le interazioni con il 70% della quota ingressi assegnata in parti uguali tra le risorse presenti in ogni fascia.</span></div><div><b>Produttività · 2 punti</b><span>Vanno alla risorsa con il fatturato orario più alto: fatturato ÷ ore nette lavorate. In caso di pari merito, i punti sono condivisi.</span></div><div><b>UPT · 1 punto</b><span>Il punto si ottiene raggiungendo il target UPT del mese: attualmente ${unleashedFmt(upt,2)} pezzi per scontrino. Il Manager può modificarlo ogni mese.</span></div><div><b>ATV · 1 punto</b><span>Il punto si ottiene raggiungendo il target ATV del mese: attualmente ${fmt(atv)} di spesa media per scontrino. Il Manager può modificarlo ogni mese.</span></div></div><p class="small" style="margin:9px 0 0">I target UPT e ATV non sono valori fissi: vengono impostati dal Manager per ciascun mese e si aggiornano nella legenda per tutti. La classifica settimanale considera la media dei punteggi giornalieri e richiede almeno 3 giornate valide.</p></details>`;
@@ -2371,90 +2393,80 @@ function unleashedScoreMarkup(score){
 }
 function unleashed(){
   const u=unleashedState(),d=u.date,week=unleashedWeekStart(d),me=myPerson(),manager=isManager();
-  const dateControl=`<section class="unleashed-hero"><div style="font-size:10px;letter-spacing:.16em;color:#ff5961;font-weight:900">REPLAY PERFORMANCE PROGRAM</div><b>REPLAY UNLEASHED</b><p>UNLEASH YOUR PERFORMANCE. OWN YOUR SUCCESS.</p><label style="color:#d4dce4;margin-top:13px">Giornata</label><input class="input" style="max-width:220px;margin-bottom:0" type="date" value="${d}" onchange="unleashedChangeDate(this.value)"></section>`;
-  const board=`<section class="card"><div class="row"><b>🏆 Classifica settimanale</b><span class="small">${week.split('-').reverse().join('/')}</span></div>${u.board.length?u.board.map((r,i)=>`<div class="unleashed-leader"><div class="unleashed-rank">${r.posizione||i+1}</div><div class="unleashed-person"><div><b>${esc(r.nome_snapshot||'Risorsa')}</b><small>${Number(r.giorni_validi)||0} giornate valide</small></div></div><b>${unleashedFmt(r.punti_totali,2)} pt</b></div>`).join(''):`<div class="empty">La classifica comparirà quando saranno disponibili almeno 3 giornate valide.</div>`}<p class="small">La posizione è calcolata sulla media dei punti delle giornate valide (minimo 3), così non è premiato chi lavora semplicemente più giorni.</p></section>`;
-  if(manager){
-    const slots=unleashedSlots().map(h=>{
-      const row=u.ingressi.find(x=>String(x.ora_inizio).slice(0,5)===String(h).padStart(2,'0')+':00'),active=unleashedActive(h);
-      return `<details class="unleashed-hour" ${active&&unleashedIsDefaultSlot(h)?'open':''}><summary><span>${String(h).padStart(2,'0')}:00–${unleashedEnd(h)}</span><span class="pill ${active?'':'gray'}">${active?'Attiva':'Chiusa'}</span></summary><label><input type="checkbox" ${active?'checked':''} onchange="unleashedSetActive(${h},this.checked)"> Fascia aperta</label>${active?`<div class="unleashed-hour-grid"><div><label>Ingressi negozio</label><input class="input" id="u_in_${h}" type="number" min="0" value="${row?.ingressi??0}"></div><div><label>Scontrini negozio</label><input class="input" id="u_rc_${h}" type="number" min="0" value="${row?.scontrini_negozio??0}"></div></div><button class="btn" style="width:100%;margin-top:6px" onclick="unleashedSaveIngressi(${h})">Salva fascia</button>`:''}</details>`;
-    }).join('');
-    const target=`<section class="card"><b>Obiettivi mensili</b><div class="grid" style="margin-top:8px"><div><label>Target UPT</label><input class="input" id="u_target_upt" type="number" min="0.1" step="0.01" value="${u.target?.target_upt??1.8}"></div><div><label>Target ATV (€)</label><input class="input" id="u_target_atv" type="number" min="1" step="1" value="${u.target?.target_atv??100}"></div></div><button class="btn" style="width:100%" onclick="unleashedSaveTarget()">Salva obiettivi del mese</button></section>`;
-    const rows=u.interazioni.slice().sort((a,b)=>unleashedRowHour(a)-unleashedRowHour(b));
-    const details=unleashedManagerPerformance(rows,u.ingressi,u.kpis);
-    const scoreRows=u.scores.map(r=>{const p=S.people.find(x=>String(x.id)===String(r.dipendente_id));return `<div class="unleashed-leader"><div class="unleashed-person"><b>${esc(p?.name||'Risorsa')}</b></div><b>${unleashedFmt(r.punti_totali,2)} / 10</b></div>`;}).join('');
-    const managerPid=myPersonId();
-    const managerOwn=u.interazioni.filter(r=>String(r.dipendente_id)===String(managerPid));
-    const managerSlots=unleashedMyShiftSlots(),managerQuickHour=unleashedQuickSlot(),managerQuickCount=managerQuickHour===null?0:unleashedQuickCount(managerQuickHour);
-    const managerForms=managerSlots.length?managerSlots.map(h=>{const r=managerOwn.find(x=>String(x.ora_inizio).slice(0,5)===String(h).padStart(2,'0')+':00');return `<details class="unleashed-hour"><summary>${String(h).padStart(2,'0')}:00–${unleashedEnd(h)}<span class="small">${Number(r?.interazioni)||0} interazioni · modifica</span></summary><div class="unleashed-hour-grid" style="grid-template-columns:minmax(0,1fr)"><div><label>Totale clienti seguiti in questa fascia</label><input class="input" type="number" min="0" id="ui_${h}" value="${r?.interazioni??0}"></div></div><button class="btn" style="width:100%;margin-top:8px" onclick="unleashedSaveInteraction(${h})">Salva correzione fascia</button></details>`;}).join(''):`<div class="notice small">Non trovo un turno associato alla tua risorsa in questa giornata. Puoi comunque usare il contatore rapido durante il turno.</div>`;
-    const managerQuick=managerQuickHour!==null?`<section class="unleashed-quick-card"><div class="row"><b><span class="unleashed-live-dot"></span>Il mio contatore · ${String(managerQuickHour).padStart(2,'0')}:00–${unleashedEnd(managerQuickHour)}</b><span class="pill">In turno</span></div><div class="unleashed-quick-number">${managerQuickCount}</div><div class="small" style="text-align:center">Le mie interazioni registrate in questa fascia</div><div class="unleashed-quick-actions"><button class="btn gray" onclick="unleashedQuickAdd(-1)">− 1</button><button class="btn" id="unleashedQuickAddBtn" onclick="unleashedQuickAdd(1)">+1 INTERAZIONE</button></div></section>`:`<section class="unleashed-quick-card"><b>Il mio contatore</b><p class="small">Il contatore rapido sarà disponibile durante le ore del tuo turno.</p></section>`;
-    const managerDailyKpi=(u.kpis||[]).find(r=>String(r.dipendente_id)===String(managerPid)&&String(r.data)===String(d))||{};
-    const managerTotal=managerOwn.reduce((a,r)=>a+(Number(r.interazioni)||0),0);
-    const managerPanel=`<section class="card"><b>La mia performance · ${esc(me?.name||'Store Manager')}</b><div class="unleashed-score"><div class="metric"><span>Interazioni</span><b>${managerTotal}</b></div><div class="metric"><span>Scontrini</span><b>${Number(managerDailyKpi.scontrini)||0}</b></div><div class="metric"><span>Fatturato</span><b>${fmt(managerDailyKpi.fatturato||0)}</b></div><div class="metric"><span>UPT</span><b>${unleashedFmt((Number(managerDailyKpi.scontrini)?Number(managerDailyKpi.pezzi_venduti||0)/Number(managerDailyKpi.scontrini):0),2)}</b></div><div class="metric"><span>ATV</span><b>${fmt(Number(managerDailyKpi.scontrini)?Number(managerDailyKpi.fatturato||0)/Number(managerDailyKpi.scontrini):0)}</b></div></div><p class="small">Le interazioni sono registrate qui; i KPI sono letti dal Gestionale senza modificarli.</p></section>${managerQuick}<div class="section">Le mie interazioni per fascia</div>${managerForms}`;
-    return dateControl+managerPanel+`<section class="card"><div class="row"><div><b>Reset Unleashed</b><div class="small">Azzera i dati della competizione senza cancellare Planning o KPI del Gestionale.</div></div><button class="btn red" onclick="unleashedReset()">Reset completo</button></div><div class="small" style="margin-top:8px">Data di ripartenza: <b>${u.startDate?u.startDate.split("-").reverse().join("/"):"non impostata"}</b></div></section>`+unleashedLegendMarkup(u.target)+`<div class="section">Ingressi e fasce orarie</div><p class="small">Per ogni fascia attiva il sistema divide gli ingressi in parti uguali tra le risorse presenti secondo il planning (al netto delle pause). Il 70% della quota è l'obiettivo interazioni.</p>${slots}${target}<section class="card"><div class="row"><b>Punteggi giornalieri</b><button class="btn" onclick="unleashedRecalculate()">Ricalcola</button></div>${scoreRows||'<div class="empty">Premi Ricalcola dopo aver verificato gli inserimenti.</div>'}</section>${details}${board}`;
-  }
-  const own=u.interazioni.filter(r=>String(r.dipendente_id)===myPersonId());
-  const dailyKpi=(u.kpis||[]).find(r=>String(r.dipendente_id)===myPersonId()&&String(r.data)===String(d))||{};
-  const sum={i:own.reduce((a,r)=>a+(Number(r.interazioni)||0),0),s:Number(dailyKpi.scontrini)||0,f:Number(dailyKpi.fatturato)||0,p:Number(dailyKpi.pezzi_venduti)||0};
-  const score=u.scores.find(r=>String(r.dipendente_id)===myPersonId());
+  const before=!!(u.startDate&&d<u.startDate);
+  const dateControl=`<section class="unleashed-hero unleashed-hero-compact"><div class="row"><div><div class="unleashed-kicker">REPLAY PERFORMANCE PROGRAM</div><b>REPLAY UNLEASHED</b></div><label class="unleashed-date-label">Giornata<input class="input" type="date" value="${d}" onchange="unleashedChangeDate(this.value)"></label></div>${u.startDate?`<div class="unleashed-start">Ripartenza: ${u.startDate.split('-').reverse().join('/')}</div>`:''}</section>`;
+  if(before)return dateControl+`<section class="card"><b>Giornata precedente alla ripartenza</b><p class="small">Unleashed riparte dal ${u.startDate.split('-').reverse().join('/')}. In questa data non vengono conteggiati interazioni, ingressi o ore.</p></section>`;
+  const board=`<details class="card unleashed-fold"><summary>🏆 Classifica settimanale <span class="small">${week.split('-').reverse().join('/')}</span></summary>${u.board.length?u.board.map((r,i)=>`<div class="unleashed-leader"><div class="unleashed-rank">${r.posizione||i+1}</div><div class="unleashed-person"><b>${esc(r.nome_snapshot||'Risorsa')}<small>${Number(r.giorni_validi)||0} giornate valide</small></b></div><b>${unleashedFmt(r.punti_totali,2)} pt</b></div>`).join(''):'<div class="empty">Classifica disponibile dopo 3 giornate valide.</div>'}</details>`;
+  const own=u.interazioni.filter(r=>String(r.dipendente_id)===String(myPersonId()));
+  const ownTotal=own.reduce((a,r)=>a+(Number(r.interazioni)||0),0);
   const slots=unleashedMyShiftSlots(),quickHour=unleashedQuickSlot(),quickCount=quickHour===null?0:unleashedQuickCount(quickHour);
-  const forms=slots.length?slots.map(h=>{const r=own.find(x=>String(x.ora_inizio).slice(0,5)===String(h).padStart(2,'0')+':00');return `<details class="unleashed-hour"><summary>${String(h).padStart(2,'0')}:00–${unleashedEnd(h)}<span class="small">${Number(r?.interazioni)||0} interazioni · modifica</span></summary><div class="unleashed-hour-grid" style="grid-template-columns:minmax(0,1fr)"><div><label>Totale clienti seguiti in questa fascia</label><input class="input" type="number" min="0" id="ui_${h}" value="${r?.interazioni??0}"></div></div><button class="btn" style="width:100%;margin-top:8px" onclick="unleashedSaveInteraction(${h})">Salva correzione fascia</button></details>`;}).join(''):`<section class="card"><div class="empty">Non trovo un turno associato a questa giornata. Le fasce orarie saranno disponibili quando il planning sarà caricato.</div></section>`;
-  const quick=quickHour!==null?`<section class="unleashed-quick-card"><div class="row"><b><span class="unleashed-live-dot"></span>Contatore rapido · fascia ${String(quickHour).padStart(2,'0')}:00–${unleashedEnd(quickHour)}</b><span class="pill">In turno</span></div><div class="unleashed-quick-number">${quickCount}</div><div class="small" style="text-align:center">Interazioni registrate in questa fascia</div><div class="unleashed-quick-actions"><button class="btn gray" onclick="unleashedQuickAdd(-1)">− 1</button><button class="btn" id="unleashedQuickAddBtn" onclick="unleashedQuickAdd(1)">+1 INTERAZIONE</button></div><div class="unleashed-quick-note">Tocca +1 dopo un vero approccio commerciale e una conversazione con il cliente. Il totale si aggiorna subito anche nella tua scheda Manager.</div></section>`:`<section class="unleashed-quick-card"><b>Contatore rapido</b><p class="small" style="margin:6px 0 0">Il contatore +1 sarà disponibile durante le ore del tuo turno. Puoi comunque correggere le interazioni nelle fasce qui sotto.</p></section>`;
-  const myShift=(!u.startDate||d>=u.startDate)?(S.shifts||[]).find(x=>String(x.date)===String(d)&&String(x.personId??x.dipendente_id)===String(myPersonId())):null;
-  const netHours=myShift?netShiftHours(myShift):0,rate=netHours?sum.i/netHours:0;
-  return dateControl+unleashedLegendMarkup(u.target)+`<section class="card"><b>${esc(me?.name||'La mia performance')}</b><div class="unleashed-score"><div class="metric"><span>Interazioni</span><b>${sum.i}</b></div><div class="metric"><span>Scontrini</span><b>${sum.s}</b></div><div class="metric"><span>Conversione CR</span><b>${unleashedFmt(sum.i?sum.s/sum.i*100:0,1)}%</b></div><div class="metric"><span>Copertura ingressi</span><b>${unleashedFmt((u.scores.find(r=>String(r.dipendente_id)===myPersonId())?.copertura)||0,1)}%</b></div><div class="metric"><span>Interazioni / ora</span><b>${unleashedFmt(rate,1)}</b></div><div class="metric"><span>Non convertiti</span><b>${Math.max(0,sum.i-sum.s)}</b></div><div class="metric"><span>Fatturato</span><b>${fmt(sum.f)}</b></div><div class="metric"><span>UPT</span><b>${unleashedFmt(sum.s?sum.p/sum.s:0,2)}</b></div><div class="metric"><span>ATV</span><b>${fmt(sum.s?sum.f/sum.s:0)}</b></div></div><div class="section" style="margin:15px 0 5px">Il mio punteggio</div>${unleashedScoreMarkup(score)}<p class="small">Fatturato, scontrini, UPT e ATV sono letti automaticamente dai KPI giornalieri del gestionale. Qui registri soltanto le interazioni.</p></section>${quick}<div class="section">Le mie interazioni per fascia</div>${forms}${board}`;
+  const forms=slots.map(h=>{const r=own.find(x=>String(x.ora_inizio).slice(0,5)===String(h).padStart(2,'0')+':00');return `<details class="unleashed-hour"><summary>${String(h).padStart(2,'0')}:00–${unleashedEnd(h)} <span class="small">${Number(r?.interazioni)||0} interazioni</span></summary><label>Clienti seguiti</label><input class="input" type="number" min="0" id="ui_${h}" value="${r?.interazioni??0}"><button class="btn" onclick="unleashedSaveInteraction(${h})">Salva</button></details>`;}).join('');
+  const quick=quickHour!==null?`<section class="unleashed-quick-card unleashed-quick-compact"><div class="row"><b><span class="unleashed-live-dot"></span>Il mio contatore · ${String(quickHour).padStart(2,'0')}:00</b><span class="pill">In turno</span></div><div class="unleashed-quick-number">${quickCount}</div><div class="unleashed-quick-actions"><button class="btn gray" onclick="unleashedQuickAdd(-1)">− 1</button><button class="btn" id="unleashedQuickAddBtn" onclick="unleashedQuickAdd(1)">+1 INTERAZIONE</button></div></section>`:'';
+  const myCard=`<section class="card unleashed-own-card"><div class="row"><b>${esc(me?.name||'La mia performance')}</b><b class="unleashed-own-total">${ownTotal} interazioni</b></div>${quick}${forms?`<details class="unleashed-fold"><summary>Modifica interazioni per fascia (${slots.length})</summary>${forms}</details>`:'<div class="small">Nessun turno trovato nel Planning per questa giornata.</div>'}</section>`;
+  if(!manager)return dateControl+myCard+board;
+  const hourCards=unleashedSlots().map(h=>{
+    const row=u.ingressi.find(x=>String(x.ora_inizio).slice(0,5)===String(h).padStart(2,'0')+':00'),active=unleashedActive(h);
+    return `<details class="unleashed-hour"><summary>${String(h).padStart(2,'0')}:00–${unleashedEnd(h)} <span class="pill ${active?'':'gray'}">${active?'Attiva':'Chiusa'}</span></summary><label><input type="checkbox" ${active?'checked':''} onchange="unleashedSetActive(${h},this.checked)"> Fascia aperta</label>${active?`<label>Ingressi negozio</label><input class="input" id="u_in_${h}" type="number" min="0" value="${row?.ingressi??0}"><button class="btn" onclick="unleashedSaveIngressi(${h})">Salva ingressi</button>`:''}</details>`;
+  }).join('');
+  const rows=u.interazioni.slice().sort((a,b)=>unleashedRowHour(a)-unleashedRowHour(b));
+  const performance=unleashedManagerPerformance(rows,u.ingressi);
+  const scoreRows=u.scores.map(r=>{const p=S.people.find(x=>String(x.id)===String(r.dipendente_id));return `<div class="unleashed-leader"><b>${esc(p?.name||'Risorsa')}</b><b>${unleashedFmt(r.punti_totali,2)} pt</b></div>`;}).join('');
+  const admin=`<section class="card unleashed-admin-card"><div class="row"><b>Gestione Unleashed</b><button class="btn red" onclick="unleashedReset()">RESET</button></div><div class="small">Azzera tutti i dati Unleashed e riparte dalla giornata selezionata. Planning e KPI del Gestionale restano invariati.</div><details class="unleashed-fold"><summary>Ingressi per fascia</summary>${hourCards}</details><div class="row" style="margin-top:10px"><b>Punteggi giornalieri</b><button class="btn" onclick="unleashedRecalculate()">Ricalcola</button></div>${scoreRows||'<div class="small">Nessun punteggio calcolato.</div>'}</section>`;
+  return dateControl+myCard+admin+performance+board;
 }
 
 async function unleashedReset(){
   if(!isManager())return;
   const d=unleashedState().date||dateLocal();
-  const msg='ATTENZIONE: verranno azzerati ingressi, interazioni, punteggi giornalieri, classifiche e target mensili di Replay Unleashed per tutte le date. I turni del Planning e i KPI del Gestionale resteranno intatti. La nuova partenza sarà '+d+'. Continuare?';
-  if(!confirm(msg))return;
-  if(!confirm('Conferma definitiva: azzerare Replay Unleashed e ripartire dal '+d+'?'))return;
+  if(!confirm('RESET COMPLETO DI REPLAY UNLEASHED\n\nTutti i dati Unleashed verranno azzerati e la nuova partenza sarà '+d+'. Dal giorno scelto verranno ripresi i turni dal Planning. Planning e KPI del Gestionale resteranno intatti.\n\nContinuare?'))return;
+  if(!confirm('Conferma definitiva: ripartire da zero dal '+d+'?'))return;
   try{
+    // Scrive prima la data: se manca la colonna updated_by non può più bloccare il reset.
+    await sb('replay_unleashed_configurazione?on_conflict=id',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body:JSON.stringify({id:1,data_avvio:d})});
     await sb('replay_unleashed_interazioni?data=not.is.null',{method:'DELETE',prefer:'return=minimal'});
     await sb('replay_unleashed_ingressi?data=not.is.null',{method:'DELETE',prefer:'return=minimal'});
     await sb('replay_unleashed_punteggi_giornalieri?data=not.is.null',{method:'DELETE',prefer:'return=minimal'});
     await sb('replay_unleashed_classifica_settimanale?settimana_inizio=not.is.null',{method:'DELETE',prefer:'return=minimal'});
     await sb('replay_unleashed_target_mensile?mese=not.is.null',{method:'DELETE',prefer:'return=minimal'});
-    await sb('replay_unleashed_configurazione?on_conflict=id',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body:JSON.stringify({id:1,data_avvio:d,updated_at:new Date().toISOString(),updated_by:AUTH?.user?.id||null})});
-    const u=unleashedState();u.startDate=d;u.interazioni=[];u.ingressi=[];u.scores=[];u.board=[];u.kpis=[];
+    const u=unleashedState();u.startDate=d;u.interazioni=[];u.ingressi=[];u.scores=[];u.board=[];u.target=null;u.kpis=[];u.activeSlots={};
     await unleashedLoad();
-    alert('Replay Unleashed è stato azzerato: ingressi, interazioni, ore conteggiate, punteggi, classifiche e target ripartono da zero. Planning e KPI del Gestionale sono rimasti intatti.');
-  }catch(e){alert('Reset non completato. Verifica prima di riprovare: '+(e.message||e));}
+    alert('Reset completato. Unleashed riparte da zero dal '+d+'. I turni verranno letti dal Planning da questa data in poi. Il Gestionale e i suoi KPI non sono stati modificati.');
+  }catch(e){alert('Reset non completato: '+(e.message||e)+'. I dati del Gestionale e il Planning non sono stati cancellati. Se il reset si è interrotto, riprova dopo aver verificato la tabella di configurazione.');}
 }
+
 async function unleashedRecalculate(){
   if(!isManager())return;
   const u=unleashedState(),d=u.date,week=unleashedWeekStart(d),weekEnd=planningAddDays(week,6);
+  if(u.startDate&&d<u.startDate)return alert('Questa giornata precede la data di ripartenza di Unleashed.');
   try{
     const rows=await sb('replay_unleashed_interazioni?data=eq.'+encodeURIComponent(d)+'&select=*');
     const ingressi=await sb('replay_unleashed_ingressi?data=eq.'+encodeURIComponent(d)+'&select=*');
-    const kpis=await sb('KpiGiornalieri?data=eq.'+encodeURIComponent(d)+'&select=dipendente_id,data,fatturato,scontrini,pezzi_venduti');
-    const calc=unleashedDailyCalculations(d,rows||[],ingressi||[],u.target,kpis||[]);
-    const payload=calc.filter(x=>x.valid).map(x=>({data:d,dipendente_id:Number(x.id),punti_cr:+x.points.cr.toFixed(3),punti_interazioni:+x.points.interactions.toFixed(3),punti_produttivita:+x.points.productivity.toFixed(3),punti_upt:x.points.upt,punti_atv:x.points.atv,punti_totali:+x.total.toFixed(3),cr:+x.cr.toFixed(3),copertura:+x.coverage.toFixed(3),interazioni:x.interactions,scontrini:x.receipts,fatturato:+x.revenue.toFixed(2),ore_nette:+x.hours.toFixed(3),upt:+x.upt.toFixed(3),atv:+x.atv.toFixed(2)}));
+    const calc=unleashedDailyCalculations(d,rows||[],ingressi||[],u.target);
+    const payload=calc.filter(x=>x.valid).map(x=>({data:d,dipendente_id:Number(x.id),punti_cr:0,punti_interazioni:+x.points.interactions.toFixed(3),punti_produttivita:+x.points.productivity.toFixed(3),punti_upt:0,punti_atv:0,punti_totali:+x.total.toFixed(3),cr:0,copertura:+x.coverage.toFixed(3),interazioni:x.interactions,scontrini:0,fatturato:0,ore_nette:+x.hours.toFixed(3),upt:0,atv:0}));
     if(payload.length)await sb('replay_unleashed_punteggi_giornalieri?on_conflict=data,dipendente_id',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body:JSON.stringify(payload)});
-    const all=await sb('replay_unleashed_punteggi_giornalieri?data=gte.'+encodeURIComponent(week)+'&data=lte.'+encodeURIComponent(weekEnd)+'&select=*');
-    const people=(S.people||[]).filter(p=>p.active!==false), board=people.map(p=>{
-      const mine=(all||[]).filter(r=>String(r.dipendente_id)===String(p.id));
-      const valid=mine.filter(r=>Number(r.ore_nette)>0);
+    const all=await sb('replay_unleashed_punteggi_giornalieri?data=gte.'+encodeURIComponent(u.startDate||week)+'&data=lte.'+encodeURIComponent(weekEnd)+'&select=*');
+    const people=(S.people||[]).filter(p=>p.active!==false),board=people.map(p=>{
+      const mine=(all||[]).filter(r=>String(r.dipendente_id)===String(p.id)),valid=mine.filter(r=>Number(r.ore_nette)>0);
       const avg=valid.length?valid.reduce((a,r)=>a+(Number(r.punti_totali)||0),0)/valid.length:0;
       return {settimana_inizio:week,dipendente_id:Number(p.id),nome_snapshot:p.name,punti_totali:+avg.toFixed(3),giorni_validi:valid.length};
     }).filter(x=>x.giorni_validi>=3).sort((a,b)=>b.punti_totali-a.punti_totali);
     const boardPayload=board.map((x,i)=>({...x,posizione:i+1,delta_punti:0}));
+    await sb('replay_unleashed_classifica_settimanale?settimana_inizio=eq.'+encodeURIComponent(week),{method:'DELETE',prefer:'return=minimal'});
     if(boardPayload.length)await sb('replay_unleashed_classifica_settimanale?on_conflict=settimana_inizio,dipendente_id',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body:JSON.stringify(boardPayload)});
-    await unleashedLoad();
-    alert('Punteggi aggiornati. La classifica include le risorse con almeno 3 giornate valide.');
-  }catch(e){alert('Errore durante il ricalcolo dei punteggi. Verifica le autorizzazioni e i vincoli delle tabelle Unleashed.\n\n'+(e.message||e));}
+    await unleashedLoad();alert('Punteggi aggiornati in base alle interazioni e alle ore del Planning.');
+  }catch(e){alert('Errore durante il ricalcolo dei punteggi.\n\n'+(e.message||e));}
 }
+
 function unleashedChangeDate(d){if(!d)return;unleashedState().date=d;save();unleashedLoad();}
 async function unleashedSaveIngressi(h){
   if(!isManager())return;
-  const u=unleashedState(),d=u.date,ingressi=Math.max(0,Number(document.getElementById('u_in_'+h)?.value)||0),receipts=Math.max(0,Number(document.getElementById('u_rc_'+h)?.value)||0);
-  const payload={data:d,ora_inizio:String(h).padStart(2,'0')+':00',ora_fine:unleashedEnd(h),ingressi,scontrini_negozio:receipts};
+  const u=unleashedState(),d=u.date;if(u.startDate&&d<u.startDate)return alert('Giornata precedente alla ripartenza di Unleashed.');const ingressi=Math.max(0,Number(document.getElementById('u_in_'+h)?.value)||0);
+  const payload={data:d,ora_inizio:String(h).padStart(2,'0')+':00',ora_fine:unleashedEnd(h),ingressi,scontrini_negozio:0};
   try{await sb('replay_unleashed_ingressi?on_conflict=data,ora_inizio',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body:JSON.stringify(payload)});await unleashedLoad();}catch(e){alert('Errore nel salvataggio degli ingressi.\n\n'+(e.message||e));}
 }
 async function unleashedSaveInteraction(h){
   const pid=Number(myPersonId());if(!pid)return alert('Non trovo il tuo collegamento al personale.');
-  const u=unleashedState(),d=u.date;
+  const u=unleashedState(),d=u.date;if(u.startDate&&d<u.startDate)return alert('Giornata precedente alla ripartenza di Unleashed.');
   const value=id=>Math.max(0,Number(document.getElementById(id)?.value)||0);
   const payload={data:d,dipendente_id:pid,ora_inizio:String(h).padStart(2,'0')+':00',ora_fine:unleashedEnd(h),interazioni:value('ui_'+h),scontrini_attribuiti:0,fatturato_attribuito:0,pezzi_attribuiti:0,updated_by:AUTH?.user?.id||null,updated_at:new Date().toISOString()};
   try{await sb('replay_unleashed_interazioni?on_conflict=data,dipendente_id,ora_inizio',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body:JSON.stringify(payload)});await unleashedLoad();}catch(e){alert('Errore nel salvataggio delle interazioni.\n\n'+(e.message||e));}
