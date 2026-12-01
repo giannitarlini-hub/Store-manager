@@ -333,6 +333,14 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .unleashed-hourline strong{text-align:right;color:#c81928}
 .unleashed-hourline-head{color:#89929e;font-size:9px;font-weight:750;border-top:0}
 .unleashed-no-data{font-size:10px;color:#929aa5;padding:3px 0}
+.unleashed-quick-card{border:1px solid #e8edf2;border-radius:17px;padding:14px;background:linear-gradient(145deg,#fff,#f8fafc);margin:12px 0}
+.unleashed-quick-number{font-size:38px;line-height:1;font-weight:950;letter-spacing:-.05em;text-align:center;margin:10px 0 4px;font-variant-numeric:tabular-nums}
+.unleashed-quick-actions{display:grid;grid-template-columns:1fr 1.5fr;gap:8px;margin-top:12px}
+.unleashed-quick-actions .btn{min-height:48px;font-size:14px}
+.unleashed-quick-note{font-size:11px;color:#788292;text-align:center;line-height:1.4;margin-top:8px}
+.unleashed-rate{font-size:10px;color:#1769e8;font-weight:850;background:#edf4ff;padding:4px 7px;border-radius:99px;white-space:nowrap}
+.unleashed-live-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#15924c;margin-right:5px}
+@media(max-width:520px){.unleashed-quick-card{padding:12px}.unleashed-quick-number{font-size:34px}}
 @media(max-width:520px){.unleashed-resource-stats{grid-template-columns:repeat(3,minmax(0,1fr))}.unleashed-performance-total{grid-template-columns:repeat(3,minmax(0,1fr))}.unleashed-performance-total small{font-size:9px}.unleashed-performance-total b{font-size:14px!important}}
 
 .unleashed-legend{padding:12px 14px!important;margin-bottom:12px!important}
@@ -2213,7 +2221,9 @@ function unleashedSetActive(h,on){
   const u=unleashedState();u.activeSlots[u.date+'_'+h]=!!on;save();render();
 }
 function unleashedEnd(h){return h===23?'00:00':String(h+1).padStart(2,'0')+':00';}
+let UNLEASHED_REFRESH_TIMER=null;
 function unleashedLoad(){
+  if(isManager()&&!UNLEASHED_REFRESH_TIMER){UNLEASHED_REFRESH_TIMER=setInterval(()=>{if(S.tab==='unleashed'&&document.visibilityState!=='hidden')unleashedLoad();},45000);}
   const u=unleashedState(),d=u.date,week=unleashedWeekStart(d),month=d.slice(0,7)+'-01';
   const jobs=[
     sb('replay_unleashed_interazioni?data=eq.'+encodeURIComponent(d)+'&select=*&order=ora_inizio.asc'),
@@ -2239,17 +2249,41 @@ function unleashedTeamShifts(date){
   return (S.shifts||[]).filter(x=>String(x.date)===String(date)&&x.start&&x.end);
 }
 function unleashedRowHour(row){return Number(String(row.ora_inizio||'').slice(0,2));}
+function unleashedCurrentHour(){return new Date().getHours();}
+function unleashedQuickSlot(){
+  const h=unleashedCurrentHour(),shift=(S.shifts||[]).find(x=>String(x.date)===unleashedState().date&&String(x.personId??x.dipendente_id)===String(myPersonId()));
+  return shift&&shiftCoversHour(shift,h)&&unleashedSlots().includes(h)?h:null;
+}
+function unleashedQuickCount(h){
+  return (unleashedState().interazioni||[]).filter(r=>String(r.dipendente_id)===String(myPersonId())&&unleashedRowHour(r)===Number(h)).reduce((a,r)=>a+(Number(r.interazioni)||0),0);
+}
+async function unleashedQuickAdd(delta=1){
+  const h=unleashedQuickSlot();
+  if(h===null)return alert('Il contatore rapido è disponibile durante il tuo turno. Puoi comunque correggere le fasce del planning qui sotto.');
+  const button=document.getElementById('unleashedQuickAddBtn');
+  if(button?.disabled)return;
+  if(button){button.disabled=true;button.textContent='Salvataggio…';}
+  const pid=Number(myPersonId());if(!pid){if(button){button.disabled=false;button.textContent='+1 INTERAZIONE';}return alert('Non trovo il tuo collegamento al personale.');}
+  const u=unleashedState(),d=u.date,existing=(u.interazioni||[]).find(r=>String(r.dipendente_id)===String(pid)&&unleashedRowHour(r)===h);
+  const current=Math.max(0,Number(existing?.interazioni)||0),next=Math.max(0,current+delta);
+  const payload={data:d,dipendente_id:pid,ora_inizio:String(h).padStart(2,'0')+':00',ora_fine:unleashedEnd(h),interazioni:next,scontrini_attribuiti:0,fatturato_attribuito:0,pezzi_attribuiti:0,updated_by:AUTH?.user?.id||null,updated_at:new Date().toISOString()};
+  try{
+    await sb('replay_unleashed_interazioni?on_conflict=data,dipendente_id,ora_inizio',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body:JSON.stringify(payload)});
+    await unleashedLoad();
+  }catch(e){alert('Non riesco ad aggiornare le interazioni. Riprova.\n\n'+(e.message||e));}
+  finally{const b=document.getElementById('unleashedQuickAddBtn');if(b){b.disabled=false;b.textContent='+1 INTERAZIONE';}}
+}
 function unleashedDailyCalculations(date, rows, ingressi, target, kpis=[]){
   const people=(S.people||[]).filter(p=>p.active!==false);
   const shifts=unleashedTeamShifts(date);
   const activeSlots=unleashedSlots().filter(h=>unleashedActiveForDate(h,date));
-  const quotaByPerson={};
-  people.forEach(p=>quotaByPerson[String(p.id)]=0);
+  const quotaByPerson={},potentialByPerson={};
+  people.forEach(p=>{quotaByPerson[String(p.id)]=0;potentialByPerson[String(p.id)]=0;});
   activeSlots.forEach(h=>{
     const present=shifts.filter(sh=>String(sh.personId??sh.dipendente_id) && shiftCoversHour(sh,h));
     const store=ingressi.find(x=>String(x.ora_inizio).slice(0,5)===String(h).padStart(2,'0')+':00');
     const entries=Number(store?.ingressi)||0;
-    if(present.length)present.forEach(sh=>{const id=String(sh.personId??sh.dipendente_id);quotaByPerson[id]=(quotaByPerson[id]||0)+(entries/present.length)*.70;});
+    if(present.length)present.forEach(sh=>{const id=String(sh.personId??sh.dipendente_id),share=entries/present.length;potentialByPerson[id]=(potentialByPerson[id]||0)+share;quotaByPerson[id]=(quotaByPerson[id]||0)+share*.70;});
   });
   const result=people.map(p=>{
     const id=String(p.id), own=rows.filter(r=>String(r.dipendente_id)===id);
@@ -2259,14 +2293,14 @@ function unleashedDailyCalculations(date, rows, ingressi, target, kpis=[]){
     const revenue=Number(kpi?.fatturato)||0;
     const pieces=Number(kpi?.pezzi_venduti)||0;
     const hours=shifts.filter(sh=>String(sh.personId??sh.dipendente_id)===id).reduce((a,sh)=>a+netShiftHours(sh),0);
-    const quota=quotaByPerson[id]||0, cr=interactions?receipts/interactions*100:0;
-    const coverage=quota?interactions/quota*100:0, upt=receipts?pieces/receipts:0, atv=receipts?revenue/receipts:0;
+    const quota=quotaByPerson[id]||0,potential=potentialByPerson[id]||0, cr=interactions?receipts/interactions*100:0;
+    const coverage=potential?interactions/potential*100:0,quotaProgress=quota?interactions/quota*100:0,upt=receipts?pieces/receipts:0,atv=receipts?revenue/receipts:0;
     const valid=hours>0 && !!kpi;
-    return {id,name:p.name,interactions,receipts,revenue,pieces,hours,quota,cr,coverage,upt,atv,valid,points:{cr:0,interactions:0,productivity:0,upt:0,atv:0}};
+    return {id,name:p.name,interactions,receipts,revenue,pieces,hours,quota,potential,cr,coverage,quotaProgress,upt,atv,valid,points:{cr:0,interactions:0,productivity:0,upt:0,atv:0}};
   });
   const valid=result.filter(x=>x.valid);
   valid.forEach(x=>{
-    x.points.cr=x.coverage<35?0:Math.min(4,4*x.cr/70);
+    x.points.cr=x.quotaProgress<35?0:Math.min(4,4*x.cr/70);
     x.points.interactions=x.quota>0?Math.min(2,2*x.interactions/x.quota):0;
     x.points.upt=x.receipts>0&&x.upt>=Number(target?.target_upt||1.8)?1:0;
     x.points.atv=x.receipts>0&&x.atv>=Number(target?.target_atv||100)?1:0;
@@ -2305,15 +2339,17 @@ function unleashedManagerPerformance(rows, ingressi, kpis=[]){
     const notConverted=Math.max(0,interactions-receipts);
     const potential=potentialByPerson[String(p.id)]||0, reach=potential?interactions/potential*100:0;
     const upt=receipts?pieces/receipts:0,atv=receipts?revenue/receipts:0;
+    const resourceShifts=shifts.filter(sh=>String(sh.personId??sh.dipendente_id)===String(p.id));
+    const netHours=resourceShifts.reduce((a,sh)=>a+netShiftHours(sh),0),interactionsPerHour=netHours?interactions/netHours:0;
     const hourly=own.slice().sort((a,b)=>unleashedRowHour(a)-unleashedRowHour(b));
     const hourRows=hourly.map(r=>{
       const i=Number(r.interazioni)||0;
       return `<div class="unleashed-hourline" style="grid-template-columns:.7fr 1fr"><b>${String(r.ora_inizio).slice(0,5)}</b><span>${i} interazioni</span></div>`;
     }).join('');
-    return `<article class="unleashed-performance-compact"><div class="unleashed-resource-head"><b>${esc(p.name)}</b><span class="unleashed-cr ${interactions&&cr>=70?'good':''}">${unleashedFmt(cr,1)}% CR</span></div><div class="unleashed-resource-stats"><div><small>Interazioni</small><b>${interactions}</b></div><div><small>Scontrini</small><b>${receipts}</b></div><div><small>CR su interazioni</small><b>${unleashedFmt(cr,1)}%</b></div><div><small>Ingressi quota</small><b>${unleashedFmt(potential,0)}</b></div><div><small>Seguiti / quota</small><b>${potential?unleashedFmt(reach,1)+'%':'—'}</b></div><div><small>Non convertiti</small><b>${notConverted}</b></div><div><small>Fatturato</small><b>${fmt(revenue)}</b></div><div><small>UPT</small><b>${unleashedFmt(upt,2)}</b></div><div><small>ATV</small><b>${fmt(atv)}</b></div></div><div class="unleashed-bar"><i style="width:${Math.min(100,cr)}%"></i></div>${hourly.length?`<details class="unleashed-breakdown"><summary>Dettaglio orario (${hourly.length} fasce)</summary><div class="unleashed-hourline" style="grid-template-columns:.7fr 1fr;font-weight:800"><b>Ora</b><span>Interazioni</span></div>${hourRows}</details>`:`<div class="unleashed-no-data">Nessun dato inserito</div>`}</article>`;
+    return `<article class="unleashed-performance-compact"><div class="unleashed-resource-head"><b>${esc(p.name)}</b><span class="unleashed-cr ${interactions&&cr>=70?'good':''}">${unleashedFmt(cr,1)}% CR</span></div><div class="unleashed-resource-stats"><div><small>Interazioni</small><b>${interactions}</b></div><div><small>Scontrini</small><b>${receipts}</b></div><div><small>CR su interazioni</small><b>${unleashedFmt(cr,1)}%</b></div><div><small>Ingressi quota</small><b>${unleashedFmt(potential,0)}</b></div><div><small>Seguiti / quota</small><b>${potential?unleashedFmt(reach,1)+'%':'—'}</b></div><div><small>Non convertiti</small><b>${notConverted}</b></div><div><small>Fatturato</small><b>${fmt(revenue)}</b></div><div><small>UPT</small><b>${unleashedFmt(upt,2)}</b></div><div><small>ATV</small><b>${fmt(atv)}</b></div><div><small>Interazioni / ora netta</small><b>${unleashedFmt(interactionsPerHour,1)}</b></div><div><small>Ore nette</small><b>${unleashedFmt(netHours,1)} h</b></div></div><div class="unleashed-bar"><i style="width:${Math.min(100,cr)}%"></i></div>${hourly.length?`<details class="unleashed-breakdown"><summary>Dettaglio orario (${hourly.length} fasce)</summary><div class="unleashed-hourline" style="grid-template-columns:.7fr 1fr;font-weight:800"><b>Ora</b><span>Interazioni</span></div>${hourRows}</details>`:`<div class="unleashed-no-data">Nessun dato inserito</div>`}</article>`;
   }).join('');
   const totalI=rows.reduce((a,r)=>a+(Number(r.interazioni)||0),0),totalR=(kpis||[]).reduce((a,r)=>a+(Number(r.scontrini)||0),0),totalCr=totalI?totalR/totalI*100:0;
-  return `<section class="card unleashed-performance-card"><div class="row"><b>Performance di ogni risorsa</b><span class="small">${unleashedState().date.split('-').reverse().join('/')}</span></div><div class="unleashed-performance-total"><div><small>Interazioni team</small><b>${totalI}</b></div><div><small>Scontrini team</small><b>${totalR}</b></div><div><small>CR team</small><b>${unleashedFmt(totalCr,1)}%</b></div></div><div class="unleashed-table-hint">CR = scontrini ÷ interazioni. “Seguiti / quota” = interazioni ÷ ingressi teoricamente assegnati alla risorsa nelle ore di presenza (ingressi fascia ÷ risorse presenti).</div>${cards||'<div class="empty">Nessuna risorsa attiva.</div>'}</section>`;
+  return `<section class="card unleashed-performance-card"><div class="row"><b>Performance di ogni risorsa</b><button class="btn gray" style="padding:7px 10px;font-size:11px" onclick="unleashedLoad()">Aggiorna</button></div><div class="small" style="margin-top:3px">${unleashedState().date.split('-').reverse().join('/')} · aggiornamento automatico ogni 45 secondi</div><div class="unleashed-performance-total"><div><small>Interazioni team</small><b>${totalI}</b></div><div><small>Scontrini team</small><b>${totalR}</b></div><div><small>CR team</small><b>${unleashedFmt(totalCr,1)}%</b></div></div><div class="unleashed-table-hint">CR = scontrini ÷ interazioni. “Seguiti / quota” = interazioni ÷ ingressi teoricamente assegnati alla risorsa nelle ore di presenza (ingressi fascia ÷ risorse presenti).</div>${cards||'<div class="empty">Nessuna risorsa attiva.</div>'}</section>`;
 }
 function unleashedLegendMarkup(target){
   const upt=Number(target?.target_upt||1.8),atv=Number(target?.target_atv||100);
@@ -2343,9 +2379,12 @@ function unleashed(){
   const dailyKpi=(u.kpis||[]).find(r=>String(r.dipendente_id)===myPersonId()&&String(r.data)===String(d))||{};
   const sum={i:own.reduce((a,r)=>a+(Number(r.interazioni)||0),0),s:Number(dailyKpi.scontrini)||0,f:Number(dailyKpi.fatturato)||0,p:Number(dailyKpi.pezzi_venduti)||0};
   const score=u.scores.find(r=>String(r.dipendente_id)===myPersonId());
-  const slots=unleashedMyShiftSlots();
-  const forms=slots.length?slots.map(h=>{const r=own.find(x=>String(x.ora_inizio).slice(0,5)===String(h).padStart(2,'0')+':00');return `<details class="unleashed-hour"><summary>${String(h).padStart(2,'0')}:00–${unleashedEnd(h)}<span class="small">Inserisci dati</span></summary><div class="unleashed-hour-grid" style="grid-template-columns:minmax(0,1fr)"><div><label>Clienti seguiti · interazioni</label><input class="input" type="number" min="0" id="ui_${h}" value="${r?.interazioni??0}"></div></div><button class="btn" style="width:100%;margin-top:8px" onclick="unleashedSaveInteraction(${h})">Salva fascia</button></details>`;}).join(''):`<section class="card"><div class="empty">Non trovo un turno associato a questa giornata. Le fasce orarie saranno disponibili quando il planning sarà caricato.</div></section>`;
-  return dateControl+unleashedLegendMarkup(u.target)+`<section class="card"><b>${esc(me?.name||'La mia performance')}</b><div class="unleashed-score"><div class="metric"><span>Interazioni</span><b>${sum.i}</b></div><div class="metric"><span>Scontrini</span><b>${sum.s}</b></div><div class="metric"><span>Conversione CR</span><b>${unleashedFmt(sum.i?sum.s/sum.i*100:0,1)}%</b></div><div class="metric"><span>Non convertiti</span><b>${Math.max(0,sum.i-sum.s)}</b></div><div class="metric"><span>Fatturato</span><b>${fmt(sum.f)}</b></div><div class="metric"><span>UPT</span><b>${unleashedFmt(sum.s?sum.p/sum.s:0,2)}</b></div><div class="metric"><span>ATV</span><b>${fmt(sum.s?sum.f/sum.s:0)}</b></div></div><div class="section" style="margin:15px 0 5px">Il mio punteggio</div>${unleashedScoreMarkup(score)}<p class="small">Fatturato, scontrini, UPT e ATV sono letti automaticamente dai KPI giornalieri del gestionale. Qui inserisci soltanto le interazioni.</p></section><div class="section">Le mie interazioni per fascia</div>${forms}${board}`;
+  const slots=unleashedMyShiftSlots(),quickHour=unleashedQuickSlot(),quickCount=quickHour===null?0:unleashedQuickCount(quickHour);
+  const forms=slots.length?slots.map(h=>{const r=own.find(x=>String(x.ora_inizio).slice(0,5)===String(h).padStart(2,'0')+':00');return `<details class="unleashed-hour"><summary>${String(h).padStart(2,'0')}:00–${unleashedEnd(h)}<span class="small">${Number(r?.interazioni)||0} interazioni · modifica</span></summary><div class="unleashed-hour-grid" style="grid-template-columns:minmax(0,1fr)"><div><label>Totale clienti seguiti in questa fascia</label><input class="input" type="number" min="0" id="ui_${h}" value="${r?.interazioni??0}"></div></div><button class="btn" style="width:100%;margin-top:8px" onclick="unleashedSaveInteraction(${h})">Salva correzione fascia</button></details>`;}).join(''):`<section class="card"><div class="empty">Non trovo un turno associato a questa giornata. Le fasce orarie saranno disponibili quando il planning sarà caricato.</div></section>`;
+  const quick=quickHour!==null?`<section class="unleashed-quick-card"><div class="row"><b><span class="unleashed-live-dot"></span>Contatore rapido · fascia ${String(quickHour).padStart(2,'0')}:00–${unleashedEnd(quickHour)}</b><span class="pill">In turno</span></div><div class="unleashed-quick-number">${quickCount}</div><div class="small" style="text-align:center">Interazioni registrate in questa fascia</div><div class="unleashed-quick-actions"><button class="btn gray" onclick="unleashedQuickAdd(-1)">− 1</button><button class="btn" id="unleashedQuickAddBtn" onclick="unleashedQuickAdd(1)">+1 INTERAZIONE</button></div><div class="unleashed-quick-note">Tocca +1 dopo un vero approccio commerciale e una conversazione con il cliente. Il totale si aggiorna subito anche nella tua scheda Manager.</div></section>`:`<section class="unleashed-quick-card"><b>Contatore rapido</b><p class="small" style="margin:6px 0 0">Il contatore +1 sarà disponibile durante le ore del tuo turno. Puoi comunque correggere le interazioni nelle fasce qui sotto.</p></section>`;
+  const myShift=(S.shifts||[]).find(x=>String(x.date)===String(d)&&String(x.personId??x.dipendente_id)===String(myPersonId()));
+  const netHours=myShift?netShiftHours(myShift):0,rate=netHours?sum.i/netHours:0;
+  return dateControl+unleashedLegendMarkup(u.target)+`<section class="card"><b>${esc(me?.name||'La mia performance')}</b><div class="unleashed-score"><div class="metric"><span>Interazioni</span><b>${sum.i}</b></div><div class="metric"><span>Scontrini</span><b>${sum.s}</b></div><div class="metric"><span>Conversione CR</span><b>${unleashedFmt(sum.i?sum.s/sum.i*100:0,1)}%</b></div><div class="metric"><span>Copertura ingressi</span><b>${unleashedFmt((u.scores.find(r=>String(r.dipendente_id)===myPersonId())?.copertura)||0,1)}%</b></div><div class="metric"><span>Interazioni / ora</span><b>${unleashedFmt(rate,1)}</b></div><div class="metric"><span>Non convertiti</span><b>${Math.max(0,sum.i-sum.s)}</b></div><div class="metric"><span>Fatturato</span><b>${fmt(sum.f)}</b></div><div class="metric"><span>UPT</span><b>${unleashedFmt(sum.s?sum.p/sum.s:0,2)}</b></div><div class="metric"><span>ATV</span><b>${fmt(sum.s?sum.f/sum.s:0)}</b></div></div><div class="section" style="margin:15px 0 5px">Il mio punteggio</div>${unleashedScoreMarkup(score)}<p class="small">Fatturato, scontrini, UPT e ATV sono letti automaticamente dai KPI giornalieri del gestionale. Qui registri soltanto le interazioni.</p></section>${quick}<div class="section">Le mie interazioni per fascia</div>${forms}${board}`;
 }
 
 async function unleashedRecalculate(){
