@@ -2417,21 +2417,26 @@ function unleashed(){
 
 async function unleashedReset(){
   if(!isManager())return;
-  const d=unleashedState().date||dateLocal();
-  if(!confirm('RESET COMPLETO DI REPLAY UNLEASHED\n\nTutti i dati Unleashed verranno azzerati e la nuova partenza sarà '+d+'. Dal giorno scelto verranno ripresi i turni dal Planning. Planning e KPI del Gestionale resteranno intatti.\n\nContinuare?'))return;
-  if(!confirm('Conferma definitiva: ripartire da zero dal '+d+'?'))return;
+  // La ripartenza predefinita è SEMPRE oggi, non la data rimasta selezionata ieri.
+  const d=dateLocal();
+  if(!confirm('RESET COMPLETO DI REPLAY UNLEASHED\n\nLa nuova partenza sarà OGGI: '+d+'. Tutti i dati Unleashed verranno azzerati. Dal giorno di oggi verranno ripresi i turni aggiornati dal Planning. Planning e KPI del Gestionale resteranno intatti.\n\nContinuare?'))return;
+  if(!confirm('Conferma definitiva: azzerare Replay Unleashed e ripartire da OGGI '+d+'?'))return;
   try{
-    // Scrive prima la data: se manca la colonna updated_by non può più bloccare il reset.
+    // Registra la data di avvio e poi svuota esclusivamente le tabelle Unleashed.
     await sb('replay_unleashed_configurazione?on_conflict=id',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body:JSON.stringify({id:1,data_avvio:d})});
     await sb('replay_unleashed_interazioni?data=not.is.null',{method:'DELETE',prefer:'return=minimal'});
     await sb('replay_unleashed_ingressi?data=not.is.null',{method:'DELETE',prefer:'return=minimal'});
     await sb('replay_unleashed_punteggi_giornalieri?data=not.is.null',{method:'DELETE',prefer:'return=minimal'});
     await sb('replay_unleashed_classifica_settimanale?settimana_inizio=not.is.null',{method:'DELETE',prefer:'return=minimal'});
     await sb('replay_unleashed_target_mensile?mese=not.is.null',{method:'DELETE',prefer:'return=minimal'});
-    const u=unleashedState();u.startDate=d;u.interazioni=[];u.ingressi=[];u.scores=[];u.board=[];u.target=null;u.kpis=[];u.activeSlots={};
+    const u=unleashedState();
+    u.date=d;u.startDate=d;u.interazioni=[];u.ingressi=[];u.scores=[];u.board=[];u.target=null;u.kpis=[];u.activeSlots={};
+    save();
+    // Ricarica i turni direttamente dal Planning online: evita di mostrare la copia locale non aggiornata.
+    await loadShifts();
     await unleashedLoad();
-    alert('Reset completato. Unleashed riparte da zero dal '+d+'. I turni verranno letti dal Planning da questa data in poi. Il Gestionale e i suoi KPI non sono stati modificati.');
-  }catch(e){alert('Reset non completato: '+(e.message||e)+'. I dati del Gestionale e il Planning non sono stati cancellati. Se il reset si è interrotto, riprova dopo aver verificato la tabella di configurazione.');}
+    alert('Reset completato. Replay Unleashed riparte da oggi '+d+'. I turni sono stati ricaricati dal Planning online. Planning e KPI del Gestionale sono rimasti intatti.');
+  }catch(e){alert('Reset non completato: '+(e.message||e)+'. Planning e KPI del Gestionale non sono stati cancellati. Verifica la configurazione e riprova.');}
 }
 
 async function unleashedRecalculate(){
