@@ -2333,7 +2333,14 @@ async function unleashedQuickAdd(delta=1){
   const pid=Number(myPersonId());if(!pid){if(button){button.disabled=false;button.textContent='+1 INTERAZIONE';}return alert('Non trovo il tuo collegamento al personale.');}
   const u=unleashedState(),d=u.date;if(u.startDate&&d<u.startDate)return alert('Giornata precedente alla ripartenza di Unleashed.');const existing=(u.interazioni||[]).find(r=>String(r.dipendente_id)===String(pid)&&unleashedRowHour(r)===h);
   const current=Math.max(0,Number(existing?.interazioni)||0),next=Math.max(0,current+delta);
-  const payload={data:d,dipendente_id:pid,ora_inizio:String(h).padStart(2,'0')+':00',ora_fine:unleashedEnd(h),interazioni:next,scontrini_attribuiti:0,fatturato_attribuito:0,pezzi_attribuiti:0,updated_by:AUTH?.user?.id||null,updated_at:new Date().toISOString()};
+  // Mantieni tutti i valori già registrati nella fascia: aggiungere un'interazione
+  // non deve azzerare scontrini, fatturato o pezzi attribuiti.
+  const payload={data:d,dipendente_id:pid,ora_inizio:String(h).padStart(2,'0')+':00',ora_fine:unleashedEnd(h),
+    interazioni:next,
+    scontrini_attribuiti:Math.max(0,Number(existing?.scontrini_attribuiti)||0),
+    fatturato_attribuito:Math.max(0,Number(existing?.fatturato_attribuito)||0),
+    pezzi_attribuiti:Math.max(0,Number(existing?.pezzi_attribuiti)||0),
+    updated_by:AUTH?.user?.id||null,updated_at:new Date().toISOString()};
   try{
     await sb('replay_unleashed_interazioni?on_conflict=data,dipendente_id,ora_inizio',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body:JSON.stringify(payload)});
     await unleashedLoad();
@@ -2351,7 +2358,11 @@ async function unleashedQuickScontrino(delta=1){
   const u=unleashedState(),d=u.date;if(u.startDate&&d<u.startDate)return alert('Giornata precedente alla ripartenza di Unleashed.');
   const existing=(u.interazioni||[]).find(r=>String(r.dipendente_id)===String(pid)&&unleashedRowHour(r)===h);
   const current=Math.max(0,Number(existing?.scontrini_attribuiti)||0),next=Math.max(0,current+delta);
-  const payload={data:d,dipendente_id:pid,ora_inizio:String(h).padStart(2,'0')+':00',ora_fine:unleashedEnd(h),interazioni:Math.max(0,Number(existing?.interazioni)||0),scontrini_attribuiti:next,fatturato_attribuito:0,pezzi_attribuiti:0,updated_by:AUTH?.user?.id||null,updated_at:new Date().toISOString()};
+  const payload={data:d,dipendente_id:pid,ora_inizio:String(h).padStart(2,'0')+':00',ora_fine:unleashedEnd(h),
+    interazioni:Math.max(0,Number(existing?.interazioni)||0),scontrini_attribuiti:next,
+    fatturato_attribuito:Math.max(0,Number(existing?.fatturato_attribuito)||0),
+    pezzi_attribuiti:Math.max(0,Number(existing?.pezzi_attribuiti)||0),
+    updated_by:AUTH?.user?.id||null,updated_at:new Date().toISOString()};
   try{await sb('replay_unleashed_interazioni?on_conflict=data,dipendente_id,ora_inizio',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body:JSON.stringify(payload)});await unleashedLoad();}
   catch(e){alert('Errore nel salvataggio dello scontrino.\n\n'+(e.message||e));}
   finally{const b=document.getElementById('unleashedQuickReceiptBtn');if(b){b.disabled=false;b.textContent='+1 SCONTRINO';}}
@@ -2420,7 +2431,16 @@ function unleashedScoreMarkup(score){
   return `<div class="unleashed-score">${parts.map(([n,v])=>`<div class="metric"><span>${n}</span><b>${unleashedFmt(v,1)}/ ${n==='CR'?4:n==='Interazioni'||n==='Produttività'?2:1}</b></div>`).join('')}</div><div class="row" style="margin-top:12px"><b>Punteggio giornata</b><b style="font-size:24px;color:#e21b2d">${unleashedFmt(score.punti_totali,2)} / 10</b></div>`;
 }
 function unleashed(){
-  const u=unleashedState(),d=u.date,week=unleashedWeekStart(d),me=myPerson(),manager=isManager();
+  const u=unleashedState();
+  // Aggiorna automaticamente la giornata al primo accesso del giorno.
+  // lastAutoDate evita di sovrascrivere una data storica scelta manualmente nella stessa giornata.
+  const todayUnleashed=dateLocal();
+  if(u.lastAutoDate!==todayUnleashed){
+    u.date=todayUnleashed;
+    u.lastAutoDate=todayUnleashed;
+    save();
+  }
+  const d=u.date,week=unleashedWeekStart(d),me=myPerson(),manager=isManager();
   const before=!!(u.startDate&&d<u.startDate);
   const dateControl=`<section class="unleashed-hero unleashed-hero-compact"><div class="row"><div><div class="unleashed-kicker">REPLAY PERFORMANCE PROGRAM</div><b>REPLAY UNLEASHED</b></div><label class="unleashed-date-label">Giornata<input class="input" type="date" value="${d}" onchange="unleashedChangeDate(this.value)"></label></div>${u.startDate?`<div class="unleashed-start">Ripartenza: ${u.startDate.split('-').reverse().join('/')}</div>`:''}</section>`;
   if(before)return dateControl+`<section class="card"><b>Giornata precedente alla ripartenza</b><p class="small">Unleashed riparte dal ${u.startDate.split('-').reverse().join('/')}. In questa data non vengono conteggiati interazioni, ingressi o ore.</p></section>`;
@@ -2501,7 +2521,7 @@ async function unleashedSaveInteraction(h){
   const pid=Number(myPersonId());if(!pid)return alert('Non trovo il tuo collegamento al personale.');
   const u=unleashedState(),d=u.date;if(u.startDate&&d<u.startDate)return alert('Giornata precedente alla ripartenza di Unleashed.');
   const value=id=>Math.max(0,Number(document.getElementById(id)?.value)||0);
-  const existing=(u.interazioni||[]).find(r=>String(r.dipendente_id)===String(pid)&&unleashedRowHour(r)===h);const payload={data:d,dipendente_id:pid,ora_inizio:String(h).padStart(2,'0')+':00',ora_fine:unleashedEnd(h),interazioni:value('ui_'+h),scontrini_attribuiti:value('us_'+h),fatturato_attribuito:0,pezzi_attribuiti:0,updated_by:AUTH?.user?.id||null,updated_at:new Date().toISOString()};
+  const existing=(u.interazioni||[]).find(r=>String(r.dipendente_id)===String(pid)&&unleashedRowHour(r)===h);const payload={data:d,dipendente_id:pid,ora_inizio:String(h).padStart(2,'0')+':00',ora_fine:unleashedEnd(h),interazioni:value('ui_'+h),scontrini_attribuiti:value('us_'+h),fatturato_attribuito:Math.max(0,Number(existing?.fatturato_attribuito)||0),pezzi_attribuiti:Math.max(0,Number(existing?.pezzi_attribuiti)||0),updated_by:AUTH?.user?.id||null,updated_at:new Date().toISOString()};
   try{await sb('replay_unleashed_interazioni?on_conflict=data,dipendente_id,ora_inizio',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body:JSON.stringify(payload)});await unleashedLoad();}catch(e){alert('Errore nel salvataggio delle interazioni.\n\n'+(e.message||e));}
 }
 async function unleashedSaveTarget(){
