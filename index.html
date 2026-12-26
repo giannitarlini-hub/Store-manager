@@ -750,7 +750,37 @@ function nav(){let a=[["home","⌂","Home"],["planning","▦","Planning"],["peop
 let AUTH=null;
 let PROFILE=null;
 const authHeaders=()=>({apikey:SUPABASE_KEY,Authorization:"Bearer "+(AUTH?.access_token||SUPABASE_KEY),"Content-Type":"application/json"});
-async function sb(path,opt={}){const headers={...authHeaders(),Prefer:opt.prefer||"return=representation",...(opt.headers||{})};const r=await fetch(SUPABASE_URL+"/rest/v1/"+path,{...opt,headers});const raw=await r.text();if(!r.ok)throw new Error(raw||r.status);if(!raw.trim())return null;try{return JSON.parse(raw)}catch(e){return null}}
+function authExpiry(token){
+  try{const part=String(token||"").split(".")[1];if(!part)return 0;const b=part.replace(/-/g,"+").replace(/_/g,"/");return Number(JSON.parse(atob(b)).exp)||0;}catch(e){return 0;}
+}
+function persistAuth(){if(AUTH)localStorage.setItem("sm_auth",JSON.stringify(AUTH));}
+async function refreshAuth(force=false){
+  if(!AUTH?.refresh_token)return false;
+  const exp=Number(AUTH.expires_at)||authExpiry(AUTH.access_token);
+  if(!force&&exp&&exp>Date.now()/1000+90)return true;
+  const r=await fetch(SUPABASE_URL+"/auth/v1/token?grant_type=refresh_token",{method:"POST",headers:{apikey:SUPABASE_KEY,"Content-Type":"application/json"},body:JSON.stringify({refresh_token:AUTH.refresh_token})});
+  let data={};try{data=await r.json()}catch(e){}
+  if(!r.ok||!data.access_token){AUTH=null;PROFILE=null;localStorage.removeItem("sm_auth");return false;}
+  AUTH={...AUTH,...data,expires_at:Number(data.expires_at)||((Date.now()/1000)+(Number(data.expires_in)||3600))};
+  persistAuth();return true;
+}
+async function restoreAuth(){
+  try{
+    const saved=localStorage.getItem("sm_auth");if(!saved)return false;
+    AUTH=JSON.parse(saved);if(!AUTH?.access_token)return false;
+    if(!AUTH.expires_at)AUTH.expires_at=authExpiry(AUTH.access_token);
+    if(!await refreshAuth(false))return false;
+    PROFILE=await fetchProfile();if(!PROFILE){AUTH=null;localStorage.removeItem("sm_auth");return false;}
+    persistAuth();return true;
+  }catch(e){console.warn("Ripristino sessione non riuscito",e);AUTH=null;return false;}
+}
+async function sb(path,opt={}){
+  await refreshAuth(false);
+  const request=()=>fetch(SUPABASE_URL+"/rest/v1/"+path,{...opt,headers:{...authHeaders(),Prefer:opt.prefer||"return=representation",...(opt.headers||{})}});
+  let r=await request();
+  if(r.status===401&&await refreshAuth(true))r=await request();
+  const raw=await r.text();if(!r.ok)throw new Error(raw||r.status);if(!raw.trim())return null;try{return JSON.parse(raw)}catch(e){return null}
+}
 async function migrateLegacyOnline(){
   if(!isManager()) return true;
   try{
@@ -780,7 +810,7 @@ async function loadTasks(){
   }catch(e){console.warn('Attività online non caricate',e);S.online=false;return false;}
 }
 
-async function authToken(email,password){const r=await fetch(SUPABASE_URL+"/auth/v1/token?grant_type=password",{method:"POST",headers:{apikey:SUPABASE_KEY,"Content-Type":"application/json"},body:JSON.stringify({email,password})});let data={};try{data=await r.json()}catch{}if(!r.ok)throw new Error(data.error_description||data.msg||data.message||"Email o password non corretti.");return data}
+async function authToken(email,password){const r=await fetch(SUPABASE_URL+"/auth/v1/token?grant_type=password",{method:"POST",headers:{apikey:SUPABASE_KEY,"Content-Type":"application/json"},body:JSON.stringify({email,password})});let data={};try{data=await r.json()}catch{}if(!r.ok)throw new Error(data.error_description||data.msg||data.message||"Email o password non corretti.");data.expires_at=Number(data.expires_at)||((Date.now()/1000)+(Number(data.expires_in)||3600));return data}
 async function fetchProfile(){if(!AUTH?.user?.id)return null;const rows=await sb("profili?id=eq."+encodeURIComponent(AUTH.user.id)+"&select=ruolo,dipendente_id");return rows?.[0]||null}
 function showAuthError(msg){const e=document.getElementById("authError");e.textContent=msg;e.style.display="block"}
 function setAuthLoading(v){document.getElementById("authLoading").style.display=v?"block":"none";document.getElementById("authLogin").disabled=v}
@@ -2113,10 +2143,33 @@ async function completeInvite(){
   try{
     const ur=await fetch(SUPABASE_URL+"/auth/v1/user",{method:"PUT",headers:{apikey:SUPABASE_KEY,Authorization:"Bearer "+tok.access_token,"Content-Type":"application/json"},body:JSON.stringify({password:p})});
     let ud={};try{ud=await ur.json()}catch{} if(!ur.ok)throw new Error(ud.msg||ud.message||"Non è stato possibile impostare la password.");
-    AUTH={access_token:tok.access_token,refresh_token:tok.refresh_token,user:ud};localStorage.setItem("sm_auth",JSON.stringify(AUTH));
+    AUTH={access_token:tok.access_token,refresh_token:tok.refresh_token,user:ud,expires_at:authExpiry(tok.access_token)};localStorage.setItem("sm_auth",JSON.stringify(AUTH));
     try{await fetch(SUPABASE_URL+"/rest/v1/profili",{method:"POST",headers:{...authHeaders(),Prefer:"return=minimal"},body:JSON.stringify({id:ud.id,ruolo:"ragazzo",dipendente_id:ud.user_metadata?.dipendente_id??null})})}catch(e){}
     history.replaceState(null,"",location.pathname+location.search);document.getElementById("inviteGate").style.display="none";PROFILE=await fetchProfile();if(!PROFILE)PROFILE={ruolo:"ragazzo",dipendente_id:ud.user_metadata?.dipendente_id??null};bootApp();alert("Password impostata correttamente. Benvenuto in Gestionale Replay Barberino.");
   }catch(e){showInviteError(e.message||"Errore durante l'attivazione dell'account.");}finally{setInviteLoading(false)}
+}
+let __replaySyncBusy=false;
+async function refreshAllOnlineData(){
+  if(__replaySyncBusy||!AUTH?.access_token||document.hidden||document.getElementById("modal")?.classList.contains("open"))return;
+  if(document.activeElement&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;
+  __replaySyncBusy=true;
+  try{
+    if(!await refreshAuth(false))return;
+    await Promise.allSettled([loadPeople(),loadTasks(),loadRequests(),loadKpis(),loadMonthlyHistoryOnline(),loadWeeklyTargets(),loadHistory(),loadShifts(),loadMalattie()]);
+    if(S.tab==="unleashed")await unleashedLoad();
+    if(S.tab==="coach")await coachLoad();
+    render();
+  }finally{__replaySyncBusy=false;}
+}
+function startReplayAutoSync(){
+  clearInterval(window.__replayAutoSyncTimer);
+  window.__replayAutoSyncTimer=setInterval(refreshAllOnlineData,30000);
+  document.removeEventListener("visibilitychange",window.__replayVisibilityHandler);
+  window.__replayVisibilityHandler=()=>{if(!document.hidden){refreshAuth(false).then(refreshAllOnlineData).catch(()=>{});}};
+  document.addEventListener("visibilitychange",window.__replayVisibilityHandler);
+  window.removeEventListener("focus",window.__replayFocusHandler);
+  window.__replayFocusHandler=()=>refreshAuth(false).then(refreshAllOnlineData).catch(()=>{});
+  window.addEventListener("focus",window.__replayFocusHandler);
 }
 async function bootApp(){
   purgeInactivePeople();
@@ -2135,6 +2188,7 @@ async function bootApp(){
   await loadMalattie();
   if(S.tab==="coach"){await coachLoad();render();}
   startKpiNotificationMonitor();
+  startReplayAutoSync();
 }
 async function bootAuth(){
   const qs=new URLSearchParams(location.search);
