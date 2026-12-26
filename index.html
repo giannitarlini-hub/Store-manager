@@ -436,7 +436,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 const SUPABASE_URL="https://mgklvroxfowgqljehquz.supabase.co";
 const SUPABASE_KEY="sb_publishable_Jro2VCtNW_GFYE6w0hfUYw_SBNsvb8M";
 const KEY="store_manager_v5";
-let S=JSON.parse(localStorage.getItem(KEY)||"null")||{tab:"home",people:[],requests:[],tasks:[],shifts:[],malattie:[],kpi:{selected:"",storeByPeriod:{},peopleByPeriod:{},daily:{},history:{}},online:true};
+let S=JSON.parse(localStorage.getItem(KEY)||"null")||{tab:"home",people:[],requests:[],tasks:[],shifts:[],malattie:[],kpi:{selected:"",storeByPeriod:{},peopleByPeriod:{},daily:{},history:{}},online:true,storeHours:{},resourceTargets:[]};
 
 function ensureMonthlyHistory(){
   S.kpi=S.kpi||{};
@@ -863,7 +863,7 @@ async function loadKpis(){
       let key=String(r.dipendente_id)+'_'+r.data;
       S.kpi.daily[key]={id:r.id,personId:r.dipendente_id,date:r.data,sales:Number(r.fatturato)||0,receipts:Number(r.scontrini)||0,pieces:Number(r.pezzi_venduti)||0,updatedAt:r.created_at||null};
     });
-    S.online=true;save();render();
+    S.online=true;save();render();if(isManager())await generateResourceTargets();
   }catch(e){console.warn('KPI online non caricati',e);S.online=false;save();render()}
 }
 async function deleteDailyKpi(key){let r=S.kpi.daily?.[key];if(!r)return;if(!confirm(`Eliminare i KPI del ${r.date}?`))return;try{if(r.id&&String(r.id)!==key)await sb('KpiGiornalieri?id=eq.'+encodeURIComponent(r.id),{method:'DELETE',prefer:'return=minimal'});delete S.kpi.daily[key];save();await loadKpis()}catch(e){alert('Impossibile eliminare il KPI.\n\n'+(e.message||e))}}
@@ -883,6 +883,53 @@ function weeklyStoreCard(){
     <div class="weekly-store-bottom"><div class="weekly-missing"><span>↗</span><div><small>${complete?'TARGET RAGGIUNTO':'MANCANO'}</small><b>${complete?'+'+fmt(store.sales-target):fmt(missing)}</b></div></div><div class="weekly-store-info">🏬 <span>Dato calcolato sulla somma dei fatturati giornalieri di tutti i ragazzi della settimana.</span></div></div>`:`<div class="weekly-store-no-target">Il target settimanale deve essere impostato dal Manager.</div>`}
   </section>`;
 }
+/* ===== REPLAY PERFORMANCE: target dinamico per risorsa ===== */
+function storeHoursFor(date){return (S.storeHours||{})[date]||{date,open:'10:00',close:'20:00',closed:false};}
+function minuteOf(t){if(!t)return 0;const a=String(t).split(':').map(Number);return (a[0]||0)*60+(a[1]||0);}
+function overlapMinutes(a1,a2,b1,b2){return Math.max(0,Math.min(a2,b2)-Math.max(a1,b1));}
+function salesMinutesForShift(x,date){
+  if(!x||!x.start||!x.end)return 0;
+  const h=storeHoursFor(date);if(h.closed)return 0;const open=minuteOf(h.open),close=minuteOf(h.close);
+  let start=minuteOf(x.start),end=minuteOf(x.end);if(end<start)end+=1440;
+  let total=0;for(let day=0;day<2;day++){const o=open+day*1440,c=close+day*1440;total+=overlapMinutes(start,end,o,c);}
+  if(x.breakStart&&x.breakEnd){let bs=minuteOf(x.breakStart),be=minuteOf(x.breakEnd);if(be<bs)be+=1440;for(let day=0;day<2;day++)total-=overlapMinutes(bs,be,open+day*1440,close+day*1440);}
+  return Math.max(0,total);
+}
+function performanceTargetFor(pid,date){return (S.resourceTargets||[]).find(x=>String(x.dipendente_id)===String(pid)&&String(x.data).slice(0,10)===date)||null;}
+async function loadStoreHours(){
+  try{const rows=await sb('replay_store_hours?select=data,apertura,chiusura,chiuso');S.storeHours={};(rows||[]).forEach(r=>S.storeHours[String(r.data).slice(0,10)]={date:String(r.data).slice(0,10),open:String(r.apertura||'10:00').slice(0,5),close:String(r.chiusura||'20:00').slice(0,5),closed:!!r.chiuso});save();}
+  catch(e){console.warn('Orari negozio non caricati: applicati i predefiniti 10:00–20:00',e);S.storeHours=S.storeHours||{};}
+}
+function toggleShopClosed(){const c=document.getElementById('shopClosed').checked;document.getElementById('shopOpen').disabled=c;document.getElementById('shopClose').disabled=c;}
+function editStoreHours(date){if(!isManager())return;const h=storeHoursFor(date);openModal('Orari apertura negozio',`<div class="notice">Orario predefinito: 10:00–20:00. La modifica vale soltanto per la giornata selezionata e incide sul calcolo dei target individuali.</div><label>Giornata</label><input id="shopHoursDate" class="input" type="date" value="${date}"><label style="display:flex;align-items:center;gap:8px;margin:12px 0"><input id="shopClosed" type="checkbox" ${h.closed?'checked':''} onchange="toggleShopClosed()"> Negozio chiuso</label><div class="grid"><div><label>Apertura</label><input id="shopOpen" class="input" type="time" value="${h.open}" ${h.closed?'disabled':''}></div><div><label>Chiusura</label><input id="shopClose" class="input" type="time" value="${h.close}" ${h.closed?'disabled':''}></div></div><button class="btn" style="width:100%;margin-top:10px" onclick="saveStoreHours()">Salva orari</button>`);}
+async function saveStoreHours(){const date=document.getElementById('shopHoursDate').value,closed=document.getElementById('shopClosed').checked,open=document.getElementById('shopOpen').value||'10:00',close=document.getElementById('shopClose').value||'20:00';if(!date||(!closed&&(!open||!close||minuteOf(close)<=minuteOf(open))))return alert('Controlla data e orari.');try{await sb('replay_store_hours?on_conflict=data',{method:'POST',prefer:'resolution=merge-duplicates,return=representation',body:JSON.stringify({data:date,apertura:open,chiusura:close,chiuso:closed,updated_at:new Date().toISOString()})});S.storeHours=S.storeHours||{};S.storeHours[date]={date,open,close,closed};closeModal();await generateResourceTargets();render();}catch(e){alert('Non riesco a salvare gli orari. Verifica prima la migrazione SQL su Supabase.\n\n'+(e.message||e));}}
+async function generateResourceTargets(){
+  if(!isManager())return;
+  const targets=S.kpi.weeklyTargets||{}, shifts=S.shifts||[], people=(S.people||[]).filter(p=>p.active), daily=S.kpi.daily||{}, previous=S.resourceTargets||[];
+  const out=[];
+  for(const w of Object.values(targets)){
+    const dates=Array.from({length:7},(_,i)=>{const jan4=new Date(w.year,0,4);const dow=jan4.getDay()||7;const monday=new Date(w.year,0,4-(dow-1)+((w.week-1)*7)+i);return dateLocal(monday);});
+    const weekShifts=shifts.filter(x=>dates.includes(String(x.date).slice(0,10)));
+    const personDayMinutes={}, personWeekMinutes={};let total=0;
+    weekShifts.forEach(x=>{const d=String(x.date).slice(0,10),pid=String(x.personId??x.dipendente_id);const m=salesMinutesForShift(x,d);if(!m)return;const k=pid+'_'+d;personDayMinutes[k]=(personDayMinutes[k]||0)+m;personWeekMinutes[pid]=(personWeekMinutes[pid]||0)+m;total+=m;});
+    if(!Number(w.target)||!total)continue;
+    for(const person of people){const pid=String(person.id);let carry=0;
+      for(const d of dates){const k=pid+'_'+d,mins=personDayMinutes[k]||0,actual=daily[k]&&daily[k].sales!==undefined?Number(daily[k].sales):null;const hadPrevious=previous.some(r=>String(r.dipendente_id)===pid&&String(r.data).slice(0,10)===d);if(!mins&&!hadPrevious)continue;
+        const base=mins?Number(w.target)*mins/total:0;const dynamic=mins?Math.max(0,base+carry):0;
+        out.push({dipendente_id:Number(pid),data:d,anno:Number(w.year),settimana:Number(w.week),minuti_vendita:mins,target_base:Number(base.toFixed(2)),target_dinamico:Number(dynamic.toFixed(2)),fatturato:actual,scostamento:mins&&actual!==null?Number((actual-dynamic).toFixed(2)):null});
+        if(mins&&actual!==null)carry+=dynamic-actual;
+      }
+    }
+  }
+  if(!out.length)return;
+  try{await sb('replay_target_risorse?on_conflict=dipendente_id,data',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body:JSON.stringify(out)});await loadResourceTargets();}
+  catch(e){console.warn('Target risorse non sincronizzati: eseguire la migrazione SQL',e);}
+}
+async function loadResourceTargets(){try{const rows=await sb('replay_target_risorse?select=*&order=data.asc');S.resourceTargets=rows||[];save();}catch(e){console.warn('Target individuali non disponibili',e);S.resourceTargets=[];}}
+function staffTargetHome(){const me=myPerson();if(!me)return '';const today=dateLocal(),wk=isoWeekInfo(today),rows=(S.resourceTargets||[]).filter(r=>String(r.dipendente_id)===String(me.id)&&Number(r.anno)===wk.year&&Number(r.settimana)===wk.week);const target=rows.reduce((n,r)=>n+(Number(r.target_base)||0),0),actual=rows.reduce((n,r)=>n+(Number(r.fatturato)||0),0),todayRow=performanceTargetFor(me.id,today),pct=target?actual/target*100:0;return `<section class="card" style="margin:14px 0;border:1px solid #e6eaf0"><div class="row"><div><b>🎯 Il mio obiettivo settimanale</b><div class="small">Calcolato sulle ore di vendita del planning</div></div><span class="pill">${target?pct.toFixed(1)+'%':'In attesa'}</span></div><div class="grid" style="margin-top:10px"><div class="metric"><span>Target settimana</span><b>${target?fmt(target):'—'}</b></div><div class="metric"><span>Fatturato inserito</span><b>${fmt(actual)}</b></div></div><div class="progress"><i style="width:${Math.min(100,Math.max(0,pct))}%"></i></div><div class="small" style="margin-top:8px">${todayRow?`Obiettivo dinamico del turno di oggi: <b>${fmt(Number(todayRow.target_dinamico)||0)}</b>`:'Il target giornaliero comparirà quando saranno caricati planning e obiettivo settimanale.'}</div></section>`;}
+function managerDailyPerformance(){const d=dateLocal(),rows=(S.resourceTargets||[]).filter(r=>String(r.data).slice(0,10)===d);if(!rows.length)return `<section class="card" style="margin-top:14px"><div class="row"><b>Performance risorse · oggi</b><button class="btn gray" onclick="S.tab='performance';save();render()">Vista mensile</button></div><div class="small">I target individuali appariranno dopo aver impostato il target settimanale e il planning.</div></section>`;return `<section class="card" style="margin-top:14px"><div class="row"><div><b>Performance risorse · oggi</b><div class="small">Fatturato inserito rispetto al target dinamico del turno</div></div><button class="btn gray" onclick="S.tab='performance';save();render()">Vista mensile</button></div>${rows.map(r=>{const p=(S.people||[]).find(x=>String(x.id)===String(r.dipendente_id));const actual=r.fatturato===null||r.fatturato===undefined?null:Number(r.fatturato),target=Number(r.target_dinamico)||0,pct=actual===null?null:(target?actual/target*100:actual>0?100:0);return `<div style="padding:11px 0;border-bottom:1px solid #edf0f3"><div class="row"><b>${esc(p?.name||'Risorsa')}</b><strong class="${pct===null?'':pct>=100?'up':pct>=85?'':'down'}">${pct===null?'Da inserire':pct.toFixed(1)+'%'}</strong></div><div class="grid" style="margin-top:6px"><div class="small">Target: <b>${fmt(target)}</b></div><div class="small">Fatturato: <b>${actual===null?'—':fmt(actual)}</b></div></div><div class="progress"><i style="width:${Math.min(100,Math.max(0,pct||0))}%"></i></div></div>`;}).join('')}</section>`;}
+function managerPerformance(){const period=S.performancePeriod||dateLocal().slice(0,7);const [yy,mm]=period.split('-').map(Number);const active=(S.people||[]).filter(p=>p.active);const rows=active.map(p=>{const rs=(S.resourceTargets||[]).filter(r=>String(r.dipendente_id)===String(p.id)&&String(r.data).slice(0,7)===period);const target=rs.reduce((n,r)=>n+(Number(r.target_base)||0),0);const actual=rs.reduce((n,r)=>n+(r.fatturato===null||r.fatturato===undefined?0:Number(r.fatturato)),0);const pct=target?actual/target*100:0;return {p,target,actual,pct,rs};});return `<div class="section">Replay Performance · andamento mensile</div><section class="card"><label>Mese di riferimento</label><input class="input" type="month" value="${period}" onchange="S.performancePeriod=this.value;save();render()"><div class="small" style="margin-top:8px">Target mensile riproporzionato alle ore di vendita previste nel planning. Il confronto usa il fatturato inserito dalla risorsa.</div></section>${rows.map(x=>`<section class="card" style="margin-top:10px"><div class="row"><b>${esc(x.p.name)}</b><strong class="${x.pct>=100?'up':x.pct>=85?'':'down'}">${x.target?x.pct.toFixed(1)+'%':'—'}</strong></div><div class="grid" style="margin-top:8px"><div class="metric"><span>Target maturato</span><b>${fmt(x.target)}</b></div><div class="metric"><span>Fatturato</span><b>${fmt(x.actual)}</b></div><div class="metric"><span>Differenza</span><b class="${x.actual>=x.target?'up':'down'}">${fmt(x.actual-x.target)}</b></div><div class="metric"><span>Giornate pianificate</span><b>${x.rs.length}</b></div></div><div class="progress"><i style="width:${Math.min(100,Math.max(0,x.pct))}%"></i></div><details style="margin-top:10px"><summary style="cursor:pointer;font-weight:750">Dettaglio giornaliero</summary>${x.rs.map(r=>`<div class="row" style="padding:8px 0;border-bottom:1px solid #edf0f3"><span>${String(r.data).slice(8,10)}/${String(r.data).slice(5,7)}</span><span>Target ${fmt(r.target_base)}</span><b>${r.fatturato===null||r.fatturato===undefined?'Da inserire':fmt(r.fatturato)}</b></div>`).join('')}</details></section>`).join('')}`;}
+
 function home(){
   const me=myPerson(), name=me?.name||"Manager";
   const todayD=dateLocal(), dt=new Date(todayD+"T12:00:00");
@@ -892,6 +939,7 @@ function home(){
   if(!isManager()){
     const todayShift=shifts.find(s=>s.date===todayD);
     return `<section class="home-hero card"><div class="home-hero-inner"><div class="home-brand">REPLAY<small>BARBERINO</small></div><div class="home-user"><span>${esc(name)}<br><small style="color:#aeb8c2">Team</small></span><div class="home-avatar">${esc(String(name).split(/\s+/).map(x=>x[0]).slice(0,2).join(""))}</div></div><div class="home-kicker">Buongiorno</div><div class="home-greeting">Ciao, ${esc(name)} 👋</div><div class="home-date">${dateText.charAt(0).toUpperCase()+dateText.slice(1)}</div></div></section>
+    ${staffTargetHome()}
     ${weeklyStoreCard()}
     <div class="section">Accesso rapido</div><section class="home-menu-grid">
       <button class="home-menu-card" onclick="S.tab='kpi';save();render()"><span class="home-menu-ico">▥</span><b>Il mio KPI</b><span>Inserisci e controlla i tuoi risultati</span></button>
@@ -911,6 +959,7 @@ function home(){
     <div class="dashboard-card"><div class="dashboard-label">ATV</div><div class="dashboard-value">${fmt(store.atv)}</div><div class="dashboard-diff">Valore medio scontrino</div></div>
     <div class="dashboard-card"><div class="dashboard-label">UPT</div><div class="dashboard-value">${store.upt.toFixed(2)}</div><div class="dashboard-diff">Pezzi per scontrino</div></div>
   </section>
+  ${managerDailyPerformance()}
   ${(()=>{const comp=monthlyTurnoverComparison(currentPeriod);const pct=comp.pct===null?"—":`${comp.pct>=0?"+":""}${comp.pct.toFixed(1)}%`;return `<section class="card" style="margin-top:15px"><div class="row"><div><b>Confronto giorno per giorno con lo stesso mese dell'anno scorso</b><div class="small">${periodLabel(currentPeriod)} · progressivo fino al giorno ${dateLocal().slice(8)}</div></div><button class="btn gray" onclick="openMonthlyHistory()">Inserisci storico</button></div><div class="grid" style="margin-top:12px"><div class="metric"><span>Fatturato attuale progressivo</span><b>${fmt(comp.currentTotal)}</b></div><div class="metric"><span>Anno scorso · stesso periodo</span><b>${comp.hasHistory?fmt(comp.historicTotal):"—"}</b></div><div class="metric"><span>Differenza</span><b class="${comp.diff>=0?"up":"down"}">${comp.hasHistory?(comp.diff>=0?"+":"")+fmt(comp.diff):"—"}</b></div><div class="metric"><span>Variazione</span><b class="${comp.pct===null?"":comp.pct>=0?"up":"down"}">${comp.hasHistory?pct:"—"}</b></div></div><div class="notice" style="margin-top:10px">${comp.hasHistory?`Confronto per numero del giorno: dal giorno 1 fino al giorno ${dateLocal().slice(8)}, confrontando ogni data con lo stesso giorno del mese dell’anno scorso. Storico inserito per ${comp.historyDays} giorni su ${monthDays(currentPeriod)}.`:"Inserisci i fatturati giornalieri dell'anno scorso per attivare il confronto."}</div></section>`})()}
   <section class="card" style="margin-top:15px"><div class="row"><div><b>Andamento giornaliero</b><div class="small">${periodLabel(currentPeriod)} · fatturato per giorno</div></div><button class="btn gray" onclick="S.tab='storeKpi';save();render()">Dettagli</button></div><div class="chart">${(()=>{let by={};rows.forEach(r=>by[r.date]=(by[r.date]||0)+Number(r.sales||0));let vals=Object.entries(by).sort((a,b)=>a[0].localeCompare(b[0])).slice(-14);if(!vals.length)return `<div class="empty" style="width:100%">Nessun KPI giornaliero inserito.</div>`;const W=Math.max(420,vals.length*66),H=205,L=34,R=30,T=34,B=30,plotH=H-T-B,plotW=W-L-R,max=Math.max(1,...vals.map(x=>x[1]));const pts=vals.map(([d,v],i)=>({d,v,x:vals.length===1?W/2:L+i*plotW/(vals.length-1),y:T+(1-v/max)*plotH}));const path=pts.map((p,i)=>(i?'L':'M')+p.x.toFixed(1)+' '+p.y.toFixed(1)).join(' ');const grids=[0,.5,1].map(t=>`<line class="chart-grid" x1="${L}" y1="${T+t*plotH}" x2="${W-R}" y2="${T+t*plotH}"/>`).join('');const dots=pts.map((p,i)=>`<g><text class="chart-value" x="${p.x}" y="${Math.max(13,p.y-13)}">${fmt(p.v).replace(/,00\s?€/,' €').replace(/\s?€/,'€')}</text><circle class="${i===pts.length-1?'chart-dot-last':'chart-dot'}" cx="${p.x}" cy="${p.y}" r="4.5"/><text class="chart-date" x="${p.x}" y="${H-8}">${p.d.slice(8)}/${p.d.slice(5,7)}</text></g>`).join('');return `<svg role="img" aria-label="Grafico a linee del fatturato giornaliero" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="min-width:${W}px">${grids}<path class="chart-line" d="${path}"/>${dots}</svg>`})()}</div><div class="small" style="margin-top:4px">Ogni punto mostra il fatturato del giorno. Scorri lateralmente se vuoi vedere tutti i valori.</div></section>
   <div class="section">Gestione</div><section class="home-menu-grid">
@@ -1026,6 +1075,7 @@ async function saveShift(id){
     S.planningWeek=planningStartOfWeek(date);
     save();
     await loadShifts();
+    await generateResourceTargets();
   }catch(e){
     alert("Impossibile salvare il turno.\n\n"+(e.message||e));
   }
@@ -1039,6 +1089,7 @@ async function deleteShift(id){
       prefer:"return=minimal"
     });
     await loadShifts();
+    await generateResourceTargets();
   }catch(e){
     alert("Impossibile eliminare il turno.\n\n"+(e.message||e));
   }
@@ -1141,6 +1192,7 @@ function managerPlanningWeek(){
     <button class="btn gray" onclick="planningShiftWeek(1)">›</button>
   </div>
   <div class="row" style="margin-bottom:10px"><button class="btn gray" onclick="S.planningWeek=planningStartOfWeek(planningToday());save();render()">Settimana attuale</button><button class="btn" onclick="editShift(null,planningToday())">+ Turno</button></div>
+  <section class="card" style="margin-bottom:12px"><div class="row"><div><b>Orari apertura negozio</b><div class="small">Predefiniti 10:00–20:00 · modificabili per ogni giornata</div></div><button class="btn gray" onclick="editStoreHours(planningToday())">Modifica oggi</button></div><div class="grid" style="margin-top:8px">${ds.map(d=>{const h=storeHoursFor(d),dt=new Date(d+"T12:00:00");return `<button class="btn gray" style="font-size:11px" onclick="editStoreHours('${d}')">${dt.toLocaleDateString('it-IT',{weekday:'short',day:'2-digit'})} · ${h.closed?'CHIUSO':h.open+'–'+h.close}</button>`}).join("")}</div></section>
   <section class="card planning-desktop-grid"><div class="weekly-wrap"><div class="weekly-grid"><div class="week-head"><b>Risorsa · ore nette</b></div>${heads}${rows}</div></div></section>
   <section class="planning-mobile-grid">${mobileRows || '<div class="empty">Nessuna risorsa attiva.</div>'}</section>
   ${planningCoveragePanel(ds)}`;
@@ -1321,12 +1373,12 @@ function myPerson(){
 function myPersonId(){ return PROFILE?.dipendente_id == null ? null : String(PROFILE.dipendente_id); }
 function allowedTab(t){
   return isManager()
-    ? ["home","planning","people","tasks","requests","kpi","storeKpi","malattie","coach","unleashed"].includes(t)
+    ? ["home","planning","people","tasks","requests","kpi","storeKpi","performance","malattie","coach","unleashed"].includes(t)
     : ["home","planning","tasks","requests","kpi","malattie","coach","unleashed"].includes(t);
 }
 function nav(){
   const a=isManager()
-    ? [["home","⌂","Home"],["planning","📅","Planning"],["people","👥","Personale"],["tasks","✓","Attività"],["requests","✉","Richieste"],["kpi","📊","KPI"],["coach","✦","Coach"],["unleashed","🏆","Unleashed"],["malattie","♥","Malattie"]]
+    ? [["home","⌂","Home"],["planning","📅","Planning"],["people","👥","Personale"],["tasks","✓","Attività"],["requests","✉","Richieste"],["kpi","📊","KPI"],["performance","🎯","Performance"],["coach","✦","Coach"],["unleashed","🏆","Unleashed"],["malattie","♥","Malattie"]]
     : [["home","⌂","Home"],["planning","📅","I miei turni"],["tasks","✓","Le mie attività"],["requests","✉","Le mie richieste"],["kpi","📈","Il mio KPI"],["coach","✦","Replay Coach"],["unleashed","🏆","Unleashed"],["malattie","♥","La mia malattia"]];
   document.getElementById("nav").innerHTML=a.map(x=>`<button class="${S.tab==x[0]?"active":""}" onclick="navigate('${x[0]}')"><span class="ico">${x[1]}</span><span class="nav-label">${x[2]}</span></button>`).join("");
 }
@@ -1642,7 +1694,7 @@ function weeklyStoreRows(date){
 async function saveWeeklyTarget(){
   if(!isManager())return;const date=document.getElementById("targetWeekDate")?.value||dateLocal(),{year,week}=isoWeekInfo(date),target=Number(document.getElementById("weeklyTarget")?.value||0);
   if(!target)return alert("Inserisci un target settimanale.");
-  try{const rows=await sb("TargetSettimanali?on_conflict=anno,settimana",{method:"POST",prefer:"resolution=merge-duplicates,return=representation",body:JSON.stringify({anno:year,settimana:week,target})}),r=Array.isArray(rows)?rows[0]:rows;S.kpi.weeklyTargets=S.kpi.weeklyTargets||{};S.kpi.weeklyTargets[histKey(year,week)]={id:r?.id||histKey(year,week),year,week,target};save();closeModal();render()}
+  try{const rows=await sb("TargetSettimanali?on_conflict=anno,settimana",{method:"POST",prefer:"resolution=merge-duplicates,return=representation",body:JSON.stringify({anno:year,settimana:week,target})}),r=Array.isArray(rows)?rows[0]:rows;S.kpi.weeklyTargets=S.kpi.weeklyTargets||{};S.kpi.weeklyTargets[histKey(year,week)]={id:r?.id||histKey(year,week),year,week,target};save();closeModal();await generateResourceTargets();render()}
   catch(e){alert("Non riesco a salvare il target settimanale.\n\n"+(e.message||e)+"\n\nVerifica di aver creato la tabella TargetSettimanali su Supabase.")}
 }
 function setWeeklyTarget(date){
@@ -2127,7 +2179,7 @@ function render(){
   purgeInactivePeople();
   if(!allowedTab(S.tab))S.tab="home";
   let t=S.tab;
-  document.getElementById("main").innerHTML=t==="home"?home():t==="planning"?planning():t==="people"?people():t==="tasks"?tasks():t==="requests"?requests():t==="storeKpi"?storeKpi():t==="malattie"?malattie():t==="coach"?coachPage():t==="unleashed"?unleashed():kpi();
+  document.getElementById("main").innerHTML=t==="home"?home():t==="planning"?planning():t==="people"?people():t==="tasks"?tasks():t==="requests"?requests():t==="storeKpi"?storeKpi():t==="performance"?managerPerformance():t==="malattie"?malattie():t==="coach"?coachPage():t==="unleashed"?unleashed():kpi();
   nav();
 }
 
@@ -2155,7 +2207,8 @@ async function refreshAllOnlineData(){
   __replaySyncBusy=true;
   try{
     if(!await refreshAuth(false))return;
-    await Promise.allSettled([loadPeople(),loadTasks(),loadRequests(),loadKpis(),loadMonthlyHistoryOnline(),loadWeeklyTargets(),loadHistory(),loadShifts(),loadMalattie()]);
+    await Promise.allSettled([loadPeople(),loadTasks(),loadRequests(),loadKpis(),loadMonthlyHistoryOnline(),loadWeeklyTargets(),loadHistory(),loadShifts(),loadStoreHours(),loadResourceTargets(),loadMalattie()]);
+    if(isManager())await generateResourceTargets();
     if(S.tab==="unleashed")await unleashedLoad();
     if(S.tab==="coach")await coachLoad();
     render();
@@ -2185,6 +2238,9 @@ async function bootApp(){
   await loadWeeklyTargets();
   await loadHistory();
   await loadShifts();
+  await loadStoreHours();
+  await loadResourceTargets();
+  if(isManager()) await generateResourceTargets();
   await loadMalattie();
   if(S.tab==="coach"){await coachLoad();render();}
   startKpiNotificationMonitor();
