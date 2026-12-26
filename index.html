@@ -943,20 +943,42 @@ async function saveStoreHours(){const date=document.getElementById('shopHoursDat
 async function generateResourceTargets(){
   if(!isManager())return;
   const targets=S.kpi.weeklyTargets||{}, shifts=S.shifts||[], people=(S.people||[]).filter(p=>p.active), daily=S.kpi.daily||{}, previous=S.resourceTargets||[];
-  const out=[], keepKeys=new Set(), stale=[];
+  const out=[], keepKeys=new Set(), stale=[], todayDate=dateLocal();
   for(const w of Object.values(targets)){
     const dates=Array.from({length:7},(_,i)=>{const jan4=new Date(w.year,0,4);const dow=jan4.getDay()||7;const monday=new Date(w.year,0,4-(dow-1)+((w.week-1)*7)+i);return dateLocal(monday);});
     const weekShifts=shifts.filter(x=>dates.includes(String(x.date).slice(0,10)));
-    const personDayMinutes={};let total=0;
-    weekShifts.forEach(x=>{const d=String(x.date).slice(0,10),pid=String(x.personId??x.dipendente_id);const m=salesMinutesForShift(x,d);if(!m)return;const k=pid+'_'+d;personDayMinutes[k]=(personDayMinutes[k]||0)+m;total+=m;});
-    if(!Number(w.target)||!total)continue;
-    for(const person of people){const pid=String(person.id);let carry=0;
-      for(const d of dates){const k=pid+'_'+d,mins=personDayMinutes[k]||0;if(!mins)continue;
+    const personDayMinutes={};let totalWeekMinutes=0;
+    weekShifts.forEach(x=>{const d=String(x.date).slice(0,10),pid=String(x.personId??x.dipendente_id);const m=salesMinutesForShift(x,d);if(!m)return;const k=pid+'_'+d;personDayMinutes[k]=(personDayMinutes[k]||0)+m;totalWeekMinutes+=m;});
+    if(!Number(w.target)||!totalWeekMinutes)continue;
+
+    // Il residuo è calcolato sul fatturato effettivo complessivo della settimana,
+    // non sommando gli scostamenti separati dei singoli collaboratori.
+    const weeklySales=Object.values(daily).reduce((sum,r)=>dates.includes(String(r.date||'').slice(0,10))?sum+(Number(r.sales)||0):sum,0);
+    const remainingTarget=Math.max(0,Number(w.target)-weeklySales);
+    const remainingDates=dates.filter(d=>d>=todayDate);
+    const remainingMinutes=Object.entries(personDayMinutes).reduce((sum,[key,mins])=>sum+(remainingDates.includes(key.slice(key.lastIndexOf('_')+1))?mins:0),0);
+
+    for(const person of people){
+      const pid=String(person.id);
+      for(const d of dates){
+        const k=pid+'_'+d,mins=personDayMinutes[k]||0;
+        if(!mins)continue;
         const actual=daily[k]&&daily[k].sales!==undefined?Number(daily[k].sales):null;
-        const base=Number(w.target)*mins/total;const dynamic=Math.max(0,base+carry);
+        const base=Number(w.target)*mins/totalWeekMinutes;
+        // Tutto il residuo settimanale viene ripartito tra i turni ancora da svolgere,
+        // in proporzione alle ore commerciali: la somma coincide con il residuo negozio.
+        const dynamic=d>=todayDate&&remainingMinutes>0?remainingTarget*mins/remainingMinutes:base;
         const row={dipendente_id:Number(pid),data:d,anno:Number(w.year),settimana:Number(w.week),minuti_vendita:mins,target_base:Number(base.toFixed(2)),target_dinamico:Number(dynamic.toFixed(2)),fatturato:actual,scostamento:actual!==null?Number((actual-dynamic).toFixed(2)):null};
         out.push(row);keepKeys.add(pid+'_'+d);
-        if(actual!==null)carry+=dynamic-actual;
+      }
+    }
+    // Correzione dell'eventuale centesimo di arrotondamento sull'ultimo turno futuro.
+    if(remainingMinutes>0&&remainingDates.length){
+      const futureRows=out.filter(r=>r.anno===Number(w.year)&&r.settimana===Number(w.week)&&r.data>=todayDate);
+      if(futureRows.length){
+        const rounded=futureRows.reduce((sum,r)=>sum+Number(r.target_dinamico||0),0);
+        const cents=Number((remainingTarget-rounded).toFixed(2));
+        if(cents){const last=futureRows[futureRows.length-1];last.target_dinamico=Number((Number(last.target_dinamico)+cents).toFixed(2));if(last.fatturato!==null)last.scostamento=Number((last.fatturato-last.target_dinamico).toFixed(2));}
       }
     }
   }
