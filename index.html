@@ -951,12 +951,22 @@ async function generateResourceTargets(){
     weekShifts.forEach(x=>{const d=String(x.date).slice(0,10),pid=String(x.personId??x.dipendente_id);const m=salesMinutesForShift(x,d);if(!m)return;const k=pid+'_'+d;personDayMinutes[k]=(personDayMinutes[k]||0)+m;totalWeekMinutes+=m;});
     if(!Number(w.target)||!totalWeekMinutes)continue;
 
-    // Il residuo è calcolato sul fatturato effettivo complessivo della settimana,
-    // non sommando gli scostamenti separati dei singoli collaboratori.
-    const weeklySales=Object.values(daily).reduce((sum,r)=>dates.includes(String(r.date||'').slice(0,10))?sum+(Number(r.sales)||0):sum,0);
-    const remainingTarget=Math.max(0,Number(w.target)-weeklySales);
-    const remainingDates=dates.filter(d=>d>=todayDate);
-    const remainingMinutes=Object.entries(personDayMinutes).reduce((sum,[key,mins])=>sum+(remainingDates.includes(key.slice(key.lastIndexOf('_')+1))?mins:0),0);
+    // Blocca il target di oggi: il fatturato inserito oggi non deve mai
+    // ricalcolare l'obiettivo della stessa giornata. L'eventuale scostamento
+    // viene assorbito esclusivamente dai turni con data successiva a oggi.
+    const pastSales=Object.values(daily).reduce((sum,r)=>{const d=String(r.date||'').slice(0,10);return dates.includes(d)&&d<todayDate?sum+(Number(r.sales)||0):sum;},0);
+    let todayActualOrReserved=0;
+    for(const [key,mins] of Object.entries(personDayMinutes)){
+      const d=key.slice(key.lastIndexOf('_')+1);
+      if(d!==todayDate)continue;
+      const row=daily[key];
+      const hasActual=row&&row.sales!==undefined&&row.sales!==null&&row.sales!=='';
+      const personBase=Number(w.target)*mins/totalWeekMinutes;
+      todayActualOrReserved+=hasActual?Number(row.sales)||0:personBase;
+    }
+    const remainingTarget=Math.max(0,Number(w.target)-pastSales-todayActualOrReserved);
+    const futureDates=dates.filter(d=>d>todayDate);
+    const remainingMinutes=Object.entries(personDayMinutes).reduce((sum,[key,mins])=>sum+(futureDates.includes(key.slice(key.lastIndexOf('_')+1))?mins:0),0);
 
     for(const person of people){
       const pid=String(person.id);
@@ -967,14 +977,14 @@ async function generateResourceTargets(){
         const base=Number(w.target)*mins/totalWeekMinutes;
         // Tutto il residuo settimanale viene ripartito tra i turni ancora da svolgere,
         // in proporzione alle ore commerciali: la somma coincide con il residuo negozio.
-        const dynamic=d>=todayDate&&remainingMinutes>0?remainingTarget*mins/remainingMinutes:base;
+        const dynamic=d>todayDate&&remainingMinutes>0?remainingTarget*mins/remainingMinutes:base;
         const row={dipendente_id:Number(pid),data:d,anno:Number(w.year),settimana:Number(w.week),minuti_vendita:mins,target_base:Number(base.toFixed(2)),target_dinamico:Number(dynamic.toFixed(2)),fatturato:actual,scostamento:actual!==null?Number((actual-dynamic).toFixed(2)):null};
         out.push(row);keepKeys.add(pid+'_'+d);
       }
     }
     // Correzione dell'eventuale centesimo di arrotondamento sull'ultimo turno futuro.
-    if(remainingMinutes>0&&remainingDates.length){
-      const futureRows=out.filter(r=>r.anno===Number(w.year)&&r.settimana===Number(w.week)&&r.data>=todayDate);
+    if(remainingMinutes>0&&futureDates.length){
+      const futureRows=out.filter(r=>r.anno===Number(w.year)&&r.settimana===Number(w.week)&&r.data>todayDate);
       if(futureRows.length){
         const rounded=futureRows.reduce((sum,r)=>sum+Number(r.target_dinamico||0),0);
         const cents=Number((remainingTarget-rounded).toFixed(2));
@@ -991,8 +1001,8 @@ async function generateResourceTargets(){
   }catch(e){console.warn('Target risorse non sincronizzati: verificare permessi e migrazione SQL',e);}
 }
 async function loadResourceTargets(){try{const rows=await sb('replay_target_risorse?select=*&order=data.asc');S.resourceTargets=rows||[];save();}catch(e){console.warn('Target individuali non disponibili',e);S.resourceTargets=[];}}
-function staffTargetHome(){const me=myPerson();if(!me)return '';const today=dateLocal(),wk=isoWeekInfo(today),rows=(S.resourceTargets||[]).filter(r=>String(r.dipendente_id)===String(me.id)&&Number(r.anno)===wk.year&&Number(r.settimana)===wk.week);const target=rows.reduce((n,r)=>n+(Number(r.target_base)||0),0),actual=rows.reduce((n,r)=>n+(Number(r.fatturato)||0),0),todayRow=performanceTargetFor(me.id,today),pct=target?actual/target*100:0;return `<section class="card" style="margin:14px 0;border:1px solid #e6eaf0"><div class="row"><div><b>🎯 Il mio obiettivo settimanale</b><div class="small">Calcolato sulle ore di vendita del planning</div></div><span class="pill">${target?pct.toFixed(1)+'%':'In attesa'}</span></div><div class="grid" style="margin-top:10px"><div class="metric"><span>Target settimana</span><b>${target?fmt(target):'—'}</b></div><div class="metric"><span>Fatturato inserito</span><b>${fmt(actual)}</b></div></div><div class="progress"><i style="width:${Math.min(100,Math.max(0,pct))}%"></i></div><div class="small" style="margin-top:8px">${todayRow?`Obiettivo dinamico del turno di oggi: <b>${fmt(Number(todayRow.target_dinamico)||0)}</b>`:'Il target giornaliero comparirà quando saranno caricati planning e obiettivo settimanale.'}</div><button class="btn gray" style="width:100%;margin-top:12px" onclick="S.tab='myPerformance';save();render()">📈 I miei dettagli</button></section>`;}
-function managerDailyPerformance(){const d=dateLocal(),rows=(S.resourceTargets||[]).filter(r=>String(r.data).slice(0,10)===d&&Number(r.minuti_vendita)>0);if(!rows.length)return `<section class="card" style="margin-top:14px"><div class="row"><b>Performance risorse · oggi</b><button class="btn gray" onclick="S.tab='performance';save();render()">Vista mensile</button></div><div class="small">I target individuali appariranno dopo aver impostato il target settimanale e il planning.</div></section>`;return `<section class="card" style="margin-top:14px"><div class="row"><div><b>Performance risorse · oggi</b><div class="small">Fatturato inserito rispetto al target dinamico del turno</div></div><button class="btn gray" onclick="S.tab='performance';save();render()">Vista mensile</button></div>${rows.map(r=>{const p=(S.people||[]).find(x=>String(x.id)===String(r.dipendente_id));const actual=r.fatturato===null||r.fatturato===undefined?null:Number(r.fatturato),target=Number(r.target_dinamico)||0,pct=actual===null?null:(target?actual/target*100:actual>0?100:0);return `<div style="padding:11px 0;border-bottom:1px solid #edf0f3"><div class="row"><b>${esc(p?.name||'Risorsa')}</b><strong class="${pct===null?'':pct>=100?'up':pct>=85?'':'down'}">${pct===null?'Da inserire':pct.toFixed(1)+'%'}</strong></div><div class="grid" style="margin-top:6px"><div class="small">Target: <b>${fmt(target)}</b></div><div class="small">Fatturato: <b>${actual===null?'—':fmt(actual)}</b></div></div><div class="progress"><i style="width:${Math.min(100,Math.max(0,pct||0))}%"></i></div></div>`;}).join('')}</section>`;}
+function staffTargetHome(){const me=myPerson();if(!me)return '';const today=dateLocal(),wk=isoWeekInfo(today),rows=(S.resourceTargets||[]).filter(r=>String(r.dipendente_id)===String(me.id)&&Number(r.anno)===wk.year&&Number(r.settimana)===wk.week);const target=rows.reduce((n,r)=>n+(Number(r.target_base)||0),0),actual=rows.reduce((n,r)=>n+(Number(r.fatturato)||0),0),todayRow=performanceTargetFor(me.id,today),pct=target?actual/target*100:0;return `<section class="card" style="margin:14px 0;border:1px solid #e6eaf0"><div class="row"><div><b>🎯 Il mio obiettivo settimanale</b><div class="small">Calcolato sulle ore di vendita del planning</div></div><span class="pill">${target?pct.toFixed(1)+'%':'In attesa'}</span></div><div class="grid" style="margin-top:10px"><div class="metric"><span>Target settimana</span><b>${target?fmt(target):'—'}</b></div><div class="metric"><span>Fatturato inserito</span><b>${fmt(actual)}</b></div></div><div class="progress"><i style="width:${Math.min(100,Math.max(0,pct))}%"></i></div><div class="small" style="margin-top:8px">${todayRow?`Obiettivo del turno di oggi: <b>${fmt(Number(todayRow.target_base)||0)}</b>`:'Il target giornaliero comparirà quando saranno caricati planning e obiettivo settimanale.'}</div><button class="btn gray" style="width:100%;margin-top:12px" onclick="S.tab='myPerformance';save();render()">📈 I miei dettagli</button></section>`;}
+function managerDailyPerformance(){const d=dateLocal(),rows=(S.resourceTargets||[]).filter(r=>String(r.data).slice(0,10)===d&&Number(r.minuti_vendita)>0);if(!rows.length)return `<section class="card" style="margin-top:14px"><div class="row"><b>Performance risorse · oggi</b><button class="btn gray" onclick="S.tab='performance';save();render()">Vista mensile</button></div><div class="small">I target individuali appariranno dopo aver impostato il target settimanale e il planning.</div></section>`;return `<section class="card" style="margin-top:14px"><div class="row"><div><b>Performance risorse · oggi</b><div class="small">Fatturato inserito rispetto al target assegnato oggi</div></div><button class="btn gray" onclick="S.tab='performance';save();render()">Vista mensile</button></div>${rows.map(r=>{const p=(S.people||[]).find(x=>String(x.id)===String(r.dipendente_id));const actual=r.fatturato===null||r.fatturato===undefined?null:Number(r.fatturato),target=Number(r.target_base)||0,pct=actual===null?null:(target?actual/target*100:0);return `<div style="padding:11px 0;border-bottom:1px solid #edf0f3"><div class="row"><b>${esc(p?.name||'Risorsa')}</b><strong class="${pct===null?'':pct>=100?'up':pct>=85?'':'down'}">${pct===null?'Da inserire':pct.toFixed(1)+'%'}</strong></div><div class="grid" style="margin-top:6px"><div class="small">Target: <b>${fmt(target)}</b></div><div class="small">Fatturato: <b>${actual===null?'—':fmt(actual)}</b></div></div><div class="progress"><i style="width:${Math.min(100,Math.max(0,pct||0))}%"></i></div></div>`;}).join('')}</section>`;}
 function managerPerformance(){
   const period=S.performancePeriod||dateLocal().slice(0,7);const active=(S.people||[]).filter(p=>p.active);
   const rows=active.map(p=>{const rs=(S.resourceTargets||[]).filter(r=>String(r.dipendente_id)===String(p.id)&&String(r.data).slice(0,7)===period&&Number(r.minuti_vendita)>0).sort((a,b)=>String(a.data).localeCompare(String(b.data)));const target=rs.reduce((n,r)=>n+(Number(r.target_base)||0),0);const actual=rs.reduce((n,r)=>n+(r.fatturato===null||r.fatturato===undefined?0:Number(r.fatturato)),0);const pct=target?actual/target*100:0;return {p,target,actual,pct,rs};});
